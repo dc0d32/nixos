@@ -96,7 +96,8 @@
       # The userspace daemon links against the very same evdi tree it
       # will talk to; nixpkgs exposes that as an override precisely so
       # the two cannot drift apart.
-      displaylink = pkgs.displaylink.override { inherit evdi; };
+      # NixOS 26.11 dropped the `evdi` argument: the package takes `linuxPackages` and uses its evdi.
+      displaylink = pkgs.displaylink.override { linuxPackages = config.boot.kernelPackages; };
     in
     {
       boot.extraModulePackages = [ evdi ];

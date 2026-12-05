@@ -1,11 +1,10 @@
 # NixOS running inside WSL2 (including Windows on ARM via
 # aarch64-linux).
 #
-# Uses github:dc0d32/nixos-aarch64-wsl, which publishes both
-# x86_64-linux and aarch64-linux WSL rootfs tarballs. That flake
-# exposes a file `wsl.nix` at its repo root (not a nixosModules
-# output) and expects a `defaultUser` specialArg. We import the file
-# directly and inject defaultUser via _module.args.
+# Uses upstream github:nix-community/NixOS-WSL (since the NixOS 26.11
+# upgrade; it replaced the dc0d32/nixos-aarch64-wsl fork, which could not
+# follow 26.11). It publishes x86_64-linux and aarch64-linux WSL rootfs
+# tarballs and exposes `nixosModules.default`, which we import.
 #
 # Pattern A: WSL hosts opt in by importing this module. Bare-metal
 # hosts simply don't import it, so the inputs.nixos-wsl flake is
@@ -32,13 +31,12 @@
 # to D-Bus for encrypted-keyring creation and unlock dialogs.
 #
 # Retire when: WSL2 is no longer the dev environment for any host, OR
-#   Microsoft ships a NixOS-native WSL distribution (or upstream NixOS
-#   absorbs the dc0d32/nixos-aarch64-wsl fork) that makes this wrapper
-#   unnecessary.
+#   Microsoft ships a NixOS-native WSL distribution that makes this
+#   wrapper unnecessary.
 { ... }:
 {
   flake.modules.nixos.wsl = { inputs, lib, pkgs, config, ... }: {
-    imports = [ (inputs.nixos-wsl + "/wsl.nix") ];
+    imports = [ inputs.nixos-wsl.nixosModules.default ];
 
     # The upstream WSL module declares `wsl.defaultUser` itself, so we
     # just set it to the host's primary user. (Older revisions of the

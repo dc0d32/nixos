@@ -106,7 +106,7 @@ in
       # Font packages come from the NixOS side (flake.modules.nixos.fonts),
       # so HM installs none here — it only sets the per-user rendering
       # policy fontconfig reads at runtime.
-      (lib.mkIf pkgs.stdenv.isLinux {
+      (lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
         # `mkDefault` on the fontconfig fields so a host can override
         # hinting style without a `mkForce` fight. The fontconfig snippet
         # under xdg.configFile is the actual policy file fontconfig reads
@@ -168,7 +168,7 @@ in
       # good copies with symlinks — which Core Text silently ignores, so
       # zero faces registered (`system_profiler SPFontsDataType` listed
       # none). Relying on the HM built-in avoids that fight entirely.
-      (lib.mkIf pkgs.stdenv.isDarwin {
+      (lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
         home.packages = fontPkgs pkgs;
       })
     ];

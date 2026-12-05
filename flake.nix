@@ -9,8 +9,8 @@
   # The migration is complete: every feature lives in its own
   # ./flake-modules/<feature>.nix; there is no legacy ./modules/ tree.
   inputs = {
-    # Pinned to the stable release channel (nixos-26.05), NOT unstable.
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # Pinned to the stable release channel (nixos-26.11), NOT unstable.
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
     flake-parts = {
       url = "github:hercules-ci/flake-parts";
@@ -21,9 +21,9 @@
 
     home-manager = {
       # Track the matching home-manager release branch for the pinned
-      # stable nixpkgs (release-26.05 ↔ nixos-26.05). Mismatched HM/nixpkgs
+      # stable nixpkgs (release-26.11 ↔ nixos-26.11). Mismatched HM/nixpkgs
       # versions trip HM's release-compat assertion.
-      url = "github:nix-community/home-manager/release-26.05";
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -43,10 +43,12 @@
     # `niri-flake.cache.enable = false;`). We do not opt out.
     niri.url = "github:sodiboo/niri-flake";
 
-    # NixOS inside WSL. Use dc0d32/nixos-aarch64-wsl
+    # NixOS inside WSL, from upstream (the dc0d32/nixos-aarch64-wsl fork sets
+    # boot.bootspec.enable, which NixOS 26.11 removed, and upstream now ships
+    # aarch64-linux too). Follow main until a release-26.11 branch exists.
     # aarch64-linux rootfs for Windows on ARM; also works fine on x86_64.
     nixos-wsl = {
-      url = "github:dc0d32/nixos-aarch64-wsl";
+      url = "github:nix-community/NixOS-WSL/main";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
