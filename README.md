@@ -56,8 +56,7 @@ Design choices:
 - **Everything declarative**: no separate dotfiles repo. User configs
   live under `flake-modules/<feature>.nix`.
 - **Compositor**: niri. **Shell**: zsh. **Editor**: vim.
-  **Terminal**: alacritty (native Terminal.app on macOS). Ghostty/WezTerm
-  are installed side by side, not replacement defaults.
+  **Terminal**: alacritty (native Terminal.app on macOS).
 - **No secrets module yet** — added later if needed (sops-nix or agenix).
 
 ## Day-to-day
@@ -84,11 +83,12 @@ home-manager switch --flake .#'p@pb-mb'
 # on demand, independent of home-manager switch). See "Native Windows".
 hm_win
 
-# Install/update the Windows toolkit and isolated native WezTerm
+# Install/update the Windows toolkit
 # (does not change Windows Terminal defaults)
 hm_win --setup
 
-# Update all inputs
+# Update all inputs (the weekly update-flake-lock workflow does this and opens a
+# pull request by itself; by hand:)
 nix flake update
 # ...then move the kids' maths environment (its own flake, maths/) onto the
 # same nixpkgs, and commit both lock files together:
@@ -102,49 +102,11 @@ nix flake check
 nix fmt .
 ```
 
-WezTerm and Ghostty share base preferences from Alacritty, with macOS font size
-set to 14 pt in both (Linux and Windows font sizes are unchanged). Unix
-WezTerm builds from locked source, including the native signed macOS app.
-Windows uses a **promoted immutable release** with native x86-64 and ARM64
-packages; ordinary `hm_win` only stages configuration, while `hm_win --setup`
-installs the exact native pin. ARM64 never installs x64 under emulation.
-Promoted installers download from the exact immutable release tag, avoiding
-anonymous GitHub REST API rate limits, and still verify the pinned SHA-256.
-The Windows Start-menu entry is **WezTerm**. Local Windows launches use OpenGL
-for transparency; Remote Desktop sessions (`SESSIONNAME` starting with `RDP`)
-use WebGPU because OpenGL can fail there. Linux and macOS retain their default
-renderer. Start a new process after switching between local and remote sessions.
-The managed executable has a small adjacent config loader, so taskbar launches
-also use PowerShell 7 (`pwsh`, or Windows PowerShell if unavailable), rather than
-falling back to cmd when shortcut arguments are lost. `hm_win --setup` installs
-under `%LOCALAPPDATA%\nixwin\wezterm` and configures
-`%USERPROFILE%\.config\nixwin\wezterm\config\wezterm.lua`. It migrates identified
-old shortcuts but retains old install/config directories for recovery. Unpin
-the old taskbar entry and pin the updated **WezTerm** after upgrading.
-RDP can expose only the CPU-based Microsoft Basic Render Driver. Remote launches
-disable backdrop effects and limit rendering to 15 FPS with 1 FPS blink animation
-to reduce work. This is a mitigation, not a confirmed performance fix; if Copilot
-still saturates CPU, use Windows Terminal for that session.
+WezTerm, Ghostty and Tabby were removed on 2026-12-04 (not used); the history is in
+[the terminal trials note](docs/sessions/2026-10-11-terminal-trials.md).
 PowerShell inline suggestions use plain gray text without changing font variants.
-Windows WezTerm explicitly selects Fantasque Bold/Bold Italic and uses Regular/
-Italic for dim text, avoiding automatic fallback to differently sized JetBrains.
 Zsh keeps unrecognized commands red but regular-weight, so becoming a recognized
 green command does not also change font weight or letterforms.
-In Windows WezTerm, `Ctrl+Shift+V` handles both text and images in Copilot launched
-from the managed PowerShell or WSL zsh profile. The profile marks the active app;
-the shortcut sends Copilot its image-paste key and performs ordinary text paste.
-Other applications retain normal text paste. Reload the managed profiles and
-WezTerm config after deploying; an already-running Copilot has no profile marker.
-WezTerm and Ghostty target the macOS Terminal profile's 80% opacity and blur 30.
-Both macOS terminals use numeric blur 30; niri supplies Linux opacity and its
-existing compositor blur, while local Windows WezTerm uses 60% opacity with Acrylic
-(no equivalent numeric blur control). Other terminals and global niri blur
-settings are unchanged. The Windows WebGPU renderer does not provide
-this transparent backdrop, so RDP launches prioritize working rendering over blur.
-The token-free asynchronous release pipeline requires owner bootstrap before
-durable Windows promotion:
-[setup and operations](scripts/wezterm-bootstrap.txt),
-[original setup decisions and validation](docs/sessions/2026-10-11-terminal-trials.md).
 
 Two commands exist for the humans rather than the maintainer — except
 one of them is very much for the maintainer. Both are in the **base**
@@ -275,12 +237,9 @@ layout overrides them while it exists. Key external monitors by
 connector name like `DP-2` — connector numbering depends on which port a
 dock routes the monitor through and isn't stable across docks.
 
-Managed GUI terminal alternatives are WezTerm, Ghostty and Tabby on desktop
-Linux/macOS, with WezTerm and Tabby also installed by native Windows
-`hm_win --setup`. They share the flake's Fantasque font, palette, history and
-shortcut intent. Tabby's Windows shortcut launches `Tabby.exe` directly with a
-single config; Chromium decides GPU vs software rendering. Native macOS and
-Windows stays opaque; macOS uses a lightly tinted native blur.
+The only managed terminal is Alacritty (Terminal.app on macOS stays as it is). WezTerm, Ghostty and
+Tabby were removed on 2026-12-04 (not used); `hm_win --setup` uninstalls Tabby and removes the old
+WezTerm folder and shortcuts from a Windows machine that had them.
 
 ## Project dev shells (templates)
 
@@ -493,15 +452,15 @@ Workflow:
 ```sh
 # inside WSL — builds the bundle from your ~/nixos checkout and pushes it:
 hm_win            # deploy the dotfiles only (fast)
-hm_win --setup    # deploy, then install/update the toolkit and WezTerm
+hm_win --setup    # deploy, then install/update the toolkit
 ```
 
 `hm_win` deploys the generated dotfiles into the Windows profile. Pass
-`--setup` (`-s`) to also run `setup.ps1` and install/update the pinned
-native Windows WezTerm afterwards via the Windows PowerShell interop.
+`--setup` (`-s`) to also run `setup.ps1` (the toolkit installs) via the
+Windows PowerShell interop.
 That's off by default because deploying is fast and frequent while installs
 are slow and idempotent. You can also run `setup.ps1` yourself in PowerShell
-(the path is printed), but that does not install WezTerm.
+(the path is printed).
 
 Generation is gated behind `hm_win` alone: the artifacts are a separate
 flake package (`packages.<system>.windows-dotfiles`), and `hm_win` is a

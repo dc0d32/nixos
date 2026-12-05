@@ -32,10 +32,6 @@
   # See the file header.
   (import ./fantasque-terminal.nix)
 
-  # Shared recent WezTerm revision, built from locked source on Linux and macOS.
-  # Retire when upstream packaging supplies an equally recent shared pin.
-  (import ./wezterm.nix { src = inputs.wezterm-src; })
-
   # Thrift: drop its test build on Darwin, where the vendored Catch tests no
   # longer compile under the Apple SDK 26 libcxx (breaks arrow-cpp/pyarrow/
   # visidata). Retire when nixpkgs' thrift builds on aarch64-darwin without

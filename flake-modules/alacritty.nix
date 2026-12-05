@@ -7,7 +7,7 @@
 # alacritty.toml from the same definition.
 #
 # Retire when: alacritty is dropped in favor of a different terminal
-#   (e.g. ghostty, foot, kitty), or when no host in the repo wants a
+#   (e.g. foot, kitty), or when no host in the repo wants a
 #   GUI terminal at all.
 { ... }:
 let

@@ -44,6 +44,8 @@ the canonical record of architectural decisions and rationale.
 - After any `nix flake update` / nixpkgs bump run `./scripts/sync-maths-lock.sh`
   and commit `maths/flake.lock` with `flake.lock`: the kids' maths environment
   is a flake of its own and does not follow the fleet by itself.
+  The weekly update-flake-lock job does this itself (since 2026-12-04); run it by
+  hand only for a manual update.
 - Format with `nix fmt .` (nixpkgs-fmt) before committing. The path
   argument is required — bare `nix fmt` hangs reading stdin.
 - In shared modules, use `lib.mkDefault` for policy values so hosts can

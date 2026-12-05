@@ -21,7 +21,9 @@ home-manager switch --flake .#'p@pb-x1'
 # After ANY `nix flake update` / nixpkgs bump: move the kids' maths
 # environment (maths/flake.lock, a separate flake) onto the same nixpkgs
 # and commit both lock files together. Without this their Python stays on
-# the old pin. (The kids' laptops rebuild it themselves the first time the
+# the old pin. (The weekly update-flake-lock job does this itself since
+# 2026-12-04 and puts maths/flake.lock in the same pull request; run it by hand
+# only for a manual `nix flake update`.) (The kids' laptops rebuild it themselves the first time the
 # folder is used after a week; see flake-modules/math-tools.nix.)
 ./scripts/sync-maths-lock.sh
 

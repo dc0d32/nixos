@@ -40,7 +40,6 @@
     config.flake.lib.bundles.homeManager.dev
     ++ (with config.flake.modules.homeManager; [
       alacritty
-      terminals
       audio
       bluetooth
       chrome

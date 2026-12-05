@@ -20,7 +20,7 @@
 # Workflow:
 #   1. edit these files / the shared toolkit
 #   2. hm_win        (builds windows-dotfiles from ~/nixos, pushes it)
-#   3. hm_win --setup (installs/updates the toolkit, Tabby and WezTerm after
+#   3. hm_win --setup (installs/updates the toolkit after
 #      registering the patched Fantasque font)
 #
 # Contributes:
@@ -35,7 +35,6 @@
 #   the native-Windows environment is no longer wanted.
 { lib, config, ... }:
 let
-  weztermPin = import ../../overlays/wezterm-pin.nix;
   # ── Shared prompt (also consumed by flake-modules/zsh.nix) ──────────
   starshipSettings = {
     add_newline = false;
@@ -138,7 +137,6 @@ let
     { name = "7-Zip"; id = "7zip.7zip"; }
     { name = "PowerShell 7"; id = "Microsoft.PowerShell"; }
     { name = "Windows Terminal"; id = "Microsoft.WindowsTerminal"; }
-    { name = "Tabby Terminal"; id = "Eugeny.Tabby"; }
     { name = "Azure CLI"; id = "Microsoft.AzureCLI"; }
   ];
 
@@ -250,6 +248,7 @@ let
   # once all machines have re-run setup.ps1. IDs verified against
   # microsoft/winget-pkgs.
   wingetRetired = [
+    "Eugeny.Tabby" # removed 2026-12-04 (not used)
     "BurntSushi.ripgrep.MSVC"
     "sharkdp.fd"
     "junegunn.fzf"
@@ -283,31 +282,6 @@ let
     let
       starshipToml = (pkgs.formats.toml { }).generate "starship.toml" starshipSettings;
       atuinToml = (pkgs.formats.toml { }).generate "atuin-config.toml" atuinSettings;
-      weztermLua = pkgs.writeText "wezterm.lua" config.flake.lib.weztermConfig;
-      tabbyLocalYaml = (pkgs.formats.yaml { }).generate "tabby-config-local.yaml"
-        (config.flake.lib.tabbyConfig { isWindows = true; });
-      # Metadata only: ordinary hm_win must survive upstream asset deletion.
-      # The explicit Windows installer selects and verifies the native archive.
-      weztermManifest = (pkgs.formats.json { }).generate "wezterm-pin.json" {
-        inherit (weztermPin) revision version;
-        assets = builtins.mapAttrs
-          (_architecture: asset:
-            if asset == null then null else
-            let
-              promoted = (asset.status or "bootstrap-unpromoted") == "promoted";
-            in
-            {
-              inherit (asset) sha256 archiveRoot architecture;
-              # Immutable release downloads avoid anonymous REST API rate limits.
-              url =
-                if promoted then
-                  "https://github.com/${asset.buildRepository}/releases/download/${asset.releaseTag}/WezTerm-windows-${asset.architecture}-${asset.buildId}.zip"
-                else asset.url;
-              headers = if promoted then { } else asset.headers or { };
-              assetStatus = asset.status or "bootstrap-unpromoted";
-            })
-          weztermPin.assets.windows;
-      };
 
       # alacritty.toml — generated from the SAME definition the Linux
       # alacritty module uses (flake.lib.alacrittySettings), so the
@@ -659,7 +633,7 @@ let
         # ones the snapshot shows are actually installed via winget).
         foreach ($id in @(${lib.concatMapStringsSep ", " (i: "'${i}'") wingetRetired})) {
           if ($wingetIds.ContainsKey($id)) {
-            Write-Host "  winget uninstall $id (now provided by Scoop)"
+            Write-Host "  winget uninstall $id (retired, or now provided by Scoop)"
             winget uninstall --exact --id $id --silent --disable-interactivity 2>$null
           }
         }
@@ -884,7 +858,6 @@ let
       cp ${atuinToml}            "$out/atuin-config.toml"
       ${lib.optionalString enableAlacritty ''cp ${alacrittyToml}        "$out/alacritty.toml"''}
       cp ${windowsTerminalSettings} "$out/windows-terminal.json"
-      cp ${tabbyLocalYaml}       "$out/tabby-config-local.yaml"
       cp ${psmuxConf}            "$out/psmux.conf"
       cp ${herdrToml}           "$out/herdr.toml"
       cp ${btopConf}            "$out/btop.conf"
@@ -894,10 +867,6 @@ let
       cp ${mermaidAsciiExe}/bin/windows_amd64/mermaid-ascii.exe "$out/mermaid-ascii.exe"
       cp -r ${pkgs.fantasque-terminal}/share/windows-fonts "$out/fonts"
       cp ${setupScript}          "$out/setup.ps1"
-      mkdir -p "$out/wezterm"
-      cp ${weztermLua}           "$out/wezterm/wezterm.lua"
-      cp ${weztermManifest}      "$out/wezterm/wezterm-pin.json"
-      cp ${./wezterm-install.ps1} "$out/wezterm/wezterm-install.ps1"
     '';
 
   # ── `hm_win`: thin wrapper — builds the bundle, then deploys it ─────
@@ -917,7 +886,7 @@ let
       fi
 
       # --setup / -s: after deploying, run setup.ps1, register the patched
-      # font and install/update Tabby and WezTerm. Off by default — deploying
+      # font and install/update the toolkit. Off by default — deploying
       # dotfiles is fast and frequent; the installs are slow and idempotent.
       run_setup=0
       for arg in "$@"; do
@@ -926,7 +895,7 @@ let
           -h | --help)
             echo "usage: hm_win [--setup]"
             echo "  (no args)   deploy the Nix-generated dotfiles to the Windows profile"
-            echo "  --setup,-s  also install/update the toolkit, Tabby and native Windows WezTerm"
+            echo "  --setup,-s  also install/update the toolkit"
             exit 0
             ;;
           *)
@@ -989,7 +958,7 @@ let
       # Which PowerShell $psexe is (it may now be an absolute path).
       psname="''${psexe##*/}"
       psname="''${psname%.exe}"
-      # Shell for terminals that pin a profile (Windows Terminal, Tabby):
+      # Shell for terminals that pin a profile (Windows Terminal):
       # PowerShell 7, else Windows PowerShell 5.1. cmd is the notional last
       # resort, but powershell.exe ships with every Windows, so it is only
       # reachable when this probe itself finds nothing; then the declared
@@ -1047,19 +1016,6 @@ let
       }
 
       echo "hm_win: deploying to $userprofile"
-      # Content-addressed deploy directories preserve scripts/manifests from
-      # previous explicit installs, without touching a running executable.
-      wezterm_dir="$nixwin/wezterm/$(basename "$src")"
-      if [ ! -d "$wezterm_dir" ]; then
-        mkdir -p "$wezterm_dir"
-      fi
-      for artifact in wezterm.lua wezterm-pin.json wezterm-install.ps1; do
-        if [ ! -f "$wezterm_dir/$artifact" ] || ! cmp -s "$src/wezterm/$artifact" "$wezterm_dir/$artifact"; then
-          deploy "$src/wezterm/$artifact" "$wezterm_dir/$artifact"
-        fi
-      done
-      wezterm_script_win="$(wslpath -w "$wezterm_dir/wezterm-install.ps1")"
-      echo "  WezTerm installer deployed (not run): $wezterm_script_win"
       deploy "$src/profile.ps1" "$profile_path"
       deploy "$src/starship.toml" "$cfg/starship.toml"
       # atuin reads %APPDATA%\atuin by default on Windows, NOT ~/.config;
@@ -1067,17 +1023,11 @@ let
       # Nix-generated config (compact/inline style, matching the WSL/zsh
       # setup) instead of atuin's own default.
       deploy "$src/atuin-config.toml" "$cfg/atuin/config.toml"
-      # Tabby uses Electron's userData directory on Windows. Keep its
-      # declarative config separate from ~/.config, which Tabby ignores.
-      tabby_dir="$userprofile/AppData/Roaming/tabby"
-      deploy "$src/tabby-config-local.yaml" "$tabby_dir/config.yaml"
-      if [ "$win_shell" = powershell ]; then
-        sed -i 's/^\([[:space:]]*profile: \)local:powershell-core\([[:space:]]*\)$/\1local:powershell\2/' \
-          "$tabby_dir/config.yaml"
-        echo "  tabby: PowerShell 7 not found; default profile set to Windows PowerShell"
-      fi
-      # Remove artifacts of the retired RDP-specific config and launcher.
-      rm -rf "$userprofile/AppData/Roaming/tabby-rdp" "$nixwin/tabby-launch.ps1"
+      # WezTerm and Tabby were removed on 2026-12-04 (not used). Clean up what this
+      # script put on the machine; Tabby itself is uninstalled by setup.ps1
+      # (wingetRetired). Its user-data folder %APPDATA%\tabby is left alone: delete it
+      # by hand if you want it gone.
+      rm -rf "$nixwin/wezterm" "$userprofile/AppData/Roaming/tabby-rdp" "$nixwin/tabby-launch.ps1" 2>/dev/null || true
       ${lib.optionalString enableAlacritty ''
       # alacritty reads %APPDATA%\alacritty\alacritty.toml on Windows
       # (NOT ~/.config), so deploy there directly.
@@ -1218,28 +1168,29 @@ let
         deploy_btop_conf
       fi
 
-      # Start-menu shortcuts are deliberately not created for Tabby. Retire
-      # the ones earlier versions made: "Tabby Terminal.lnk" only when it is
-      # our plain direct launcher (Tabby.exe target, no arguments), so a
-      # user-customised or unrelated shortcut is preserved; the RDP-aware
-      # variant is always ours.
+      # Retire the Start-menu shortcuts earlier versions made for WezTerm and Tabby,
+      # only when they are ours: WezTerm's must point into nixwin\wezterm, Tabby's must
+      # be the plain direct launcher (Tabby.exe, no arguments); the RDP variant is
+      # always ours. User-customised or unrelated shortcuts are preserved.
       if [ -n "$psexe" ]; then
         "$psexe" -NoProfile -NonInteractive -Command \
           "& {
             \$Programs = [Environment]::GetFolderPath('Programs')
+            \$Shell = New-Object -ComObject WScript.Shell
             Remove-Item -LiteralPath (Join-Path \$Programs 'Tabby Terminal (RDP).lnk') -ErrorAction SilentlyContinue
-            \$LinkPath = Join-Path \$Programs 'Tabby Terminal.lnk'
-            if (Test-Path -LiteralPath \$LinkPath) {
-              \$Shell = New-Object -ComObject WScript.Shell
-              \$Existing = \$Shell.CreateShortcut(\$LinkPath)
-              \$Ours = \$Existing.TargetPath -like '*Tabby.exe' -and [string]::IsNullOrEmpty(\$Existing.Arguments)
-              [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject(\$Existing)
-              [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject(\$Shell)
-              if (\$Ours) { Remove-Item -LiteralPath \$LinkPath; 'removed' } else { 'preserved' }
+            foreach (\$Entry in @(@('Tabby Terminal.lnk', '*Tabby.exe'), @('WezTerm.lnk', '*nixwin*wezterm*'))) {
+              \$LinkPath = Join-Path \$Programs \$Entry[0]
+              if (Test-Path -LiteralPath \$LinkPath) {
+                \$Existing = \$Shell.CreateShortcut(\$LinkPath)
+                \$Ours = \$Existing.TargetPath -like \$Entry[1] -and (\$Entry[0] -ne 'Tabby Terminal.lnk' -or [string]::IsNullOrEmpty(\$Existing.Arguments))
+                [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject(\$Existing)
+                if (\$Ours) { Remove-Item -LiteralPath \$LinkPath; \$Entry[0] + ': removed' } else { \$Entry[0] + ': preserved' }
+              }
             }
+            [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject(\$Shell)
           }" 2>/dev/null | while IFS= read -r r; do
             r="''${r%$'\r'}"
-            echo "  Tabby Start-menu shortcut: $r"
+            echo "  Start-menu shortcut: $r"
           done || true
       fi
 
@@ -1333,9 +1284,6 @@ let
       fi
 
       if [ "$run_setup" -eq 1 ]; then
-        echo ""
-        echo "hm_win: installing/updating WezTerm ..."
-        "$psexe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$wezterm_script_win"
         echo ""
         echo "Done. Restart your terminal to pick up everything."
       else

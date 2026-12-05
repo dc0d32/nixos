@@ -1,133 +1,39 @@
 name: update flake.lock
 
+# Every Saturday: update all flake inputs, move the kids' maths flake (maths/, its own lock) onto the same
+# nixpkgs revision, run the full `nix flake check` on the result, and only if that passes open (or refresh)
+# one pull request. Nothing is merged by this job; a human merges. Hosts auto-deploy from main, so a broken
+# lock must never reach it: the check runs on exactly the tree the pull request contains.
+# (Replaced the WezTerm release pipeline on 2026-12-04, when WezTerm was removed.)
+
 on:
   schedule:
     - cron: "0 6 * * 6"
   workflow_dispatch:
 
 concurrency:
-  group: wezterm-update-flake-lock
-  queue: max
+  group: update-flake-lock
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
 
 jobs:
-  seed:
+  update:
     if: >-
       github.repository == 'dc0d32/nixos' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
-    outputs:
-      head: ${{ steps.seed.outputs.head }}
-      default_sha: ${{ steps.seed.outputs.default_sha }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Capture trusted default and candidate identities
-        id: seed
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/promote-wezterm.py seed --output "$GITHUB_OUTPUT"
-
-  prepare:
-    needs: seed
-    if: >-
-      github.repository == 'dc0d32/nixos' &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-    outputs:
-      proposal: ${{ steps.prepare.outputs.proposal }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ needs.seed.outputs.default_sha }}
-          persist-credentials: false
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ needs.seed.outputs.head }}
-          path: candidate
-          persist-credentials: false
-      - uses: DeterminateSystems/nix-installer-action@c5a866b6ab867e88becbed4467b93592bce69f8a # v21
-        with:
-          github-token: ""
-          extra-conf: |
-            extra-substituters = https://niri.cachix.org https://nix-community.cachix.org
-            extra-trusted-public-keys = niri.cachix.org-1:Wv0OmO7PsuocRKzfDoJ3mulSl7Z6oezYhGhR+3W2964= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs=
-            accept-flake-config = false
-      - name: Update named inputs without moving wezterm-src
-        id: prepare
-        run: |
-          unset GITHUB_TOKEN GH_TOKEN NIX_CONFIG NIX_USER_CONF_FILES
-          python3 -B scripts/wezterm-request.py weekly --workdir candidate --output "$GITHUB_OUTPUT"
-
-  publish-weekly:
-    needs: [seed, prepare]
-    if: >-
-      github.repository == 'dc0d32/nixos' &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    outputs:
-      head: ${{ steps.publish.outputs.head }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ needs.seed.outputs.default_sha }}
-          persist-credentials: false
-      - name: Validate proposal and publish with expectedHeadOid CAS
-        id: publish
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PROPOSAL_B64: ${{ needs.prepare.outputs.proposal }}
-        run: python3 -B scripts/promote-wezterm.py publish-weekly --proposal-b64 "$PROPOSAL_B64" --output "$GITHUB_OUTPUT"
-
-  status-pending:
-    needs: [seed, publish-weekly]
-    if: >-
-      github.repository == 'dc0d32/nixos' &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      needs.publish-weekly.outputs.head != ''
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      statuses: write
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ needs.seed.outputs.default_sha }}
-          persist-credentials: false
-      - name: Mark the exact published head pending
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          HEAD: ${{ needs.publish-weekly.outputs.head }}
-          RUN_URL: https://github.com/dc0d32/nixos/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
-        run: python3 -B scripts/promote-wezterm.py status --head "$HEAD" --state pending --description "Native Linux pure flake check pending" --url "$RUN_URL"
-
-  check:
-    needs: [publish-weekly, status-pending]
-    if: >-
-      github.repository == 'dc0d32/nixos' &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      needs.publish-weekly.outputs.head != ''
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ needs.publish-weekly.outputs.head }}
-          path: candidate
-          persist-credentials: false
+
       - name: Free disk space
         run: |
           sudo rm -rf /opt/hostedtoolcache /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup
           df -h /
+
       - uses: DeterminateSystems/nix-installer-action@c5a866b6ab867e88becbed4467b93592bce69f8a # v21
         with:
           github-token: ""
@@ -135,39 +41,48 @@ jobs:
             extra-substituters = https://niri.cachix.org https://nix-community.cachix.org
             extra-trusted-public-keys = niri.cachix.org-1:Wv0OmO7PsuocRKzfDoJ3mulSl7Z6oezYhGhR+3W2964= nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs=
             accept-flake-config = false
-      - name: Check exact published head
-        working-directory: candidate
-        run: |
-          unset GITHUB_TOKEN GH_TOKEN NIX_CONFIG NIX_USER_CONF_FILES
-          nix flake check --print-build-logs
-      - name: Reject lock or pin changes during the exact-head check
-        run: |
-          unset GITHUB_TOKEN GH_TOKEN NIX_CONFIG NIX_USER_CONF_FILES
-          git -c core.hooksPath=/dev/null -C candidate diff HEAD --exit-code -- flake.nix flake.lock overlays/wezterm-pin.nix
 
-  report:
-    needs: [seed, publish-weekly, check]
-    if: >-
-      always() &&
-      github.repository == 'dc0d32/nixos' &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      needs.publish-weekly.outputs.head != ''
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      statuses: write
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ needs.seed.outputs.default_sha }}
-          persist-credentials: false
-      - name: Report only the exact-head check result
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          HEAD: ${{ needs.publish-weekly.outputs.head }}
-          CHECK_RESULT: ${{ needs.check.result }}
-          RUN_URL: https://github.com/dc0d32/nixos/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+      - name: Update inputs and the maths lock
         run: |
-          state=failure
-          if [ "$CHECK_RESULT" = success ]; then state=success; fi
-          python3 -B scripts/promote-wezterm.py status --head "$HEAD" --state "$state" --description "Native Linux pure flake check: $CHECK_RESULT" --url "$RUN_URL"
+          nix flake update --option accept-flake-config false
+          ./scripts/sync-maths-lock.sh
+
+      - name: Only the two lock files may have changed
+        id: changed
+        run: |
+          unexpected="$(git status --porcelain | awk '{print $2}' | grep -v -x -e flake.lock -e maths/flake.lock || true)"
+          if [ -n "$unexpected" ]; then
+            echo "unexpected changes: $unexpected" >&2
+            exit 1
+          fi
+          if git diff --quiet -- flake.lock maths/flake.lock; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Locks are already up to date."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git --no-pager diff --stat -- flake.lock maths/flake.lock
+          fi
+
+      - name: nix flake check
+        if: steps.changed.outputs.changed == 'true'
+        run: nix flake check --print-build-logs
+
+      - name: Open or refresh the pull request
+        if: steps.changed.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch=automation/update-flake-lock
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add flake.lock maths/flake.lock
+          git commit -m "flake.lock: weekly input bump" -m "Updates every input and moves maths/flake.lock onto the same nixpkgs. nix flake check passed on this exact tree."
+          git push --force origin "$branch"
+          if [ "$(gh pr list --head "$branch" --state open --json number --jq length)" = "0" ]; then
+            gh pr create --head "$branch" --base "${{ github.event.repository.default_branch }}" \
+              --title "flake.lock: weekly input bump" \
+              --body "Weekly update of all inputs plus the kids' maths lock. nix flake check passed on this exact tree before the pull request was opened. Review and merge."
+          else
+            echo "An open pull request already exists; the branch was refreshed."
+          fi

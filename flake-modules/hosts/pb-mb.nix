@@ -33,7 +33,7 @@
 # ~/Library/Fonts/HomeManager/ for Core Text). Wayland desktop, audio,
 # bluetooth, power/battery, biometrics, disko/impermanence/backup are
 # Linux-only and deliberately absent. No alacritty here — macOS ships
-# Terminal.app remains the default; Ghostty and WezTerm are installed alongside it.
+# Terminal.app remains the default; no extra terminals are installed.
 #
 # Bootstrap on the Mac (after installing Nix + enabling flakes):
 #   nix run home-manager/master -- switch --flake .#'p@pb-mb'
@@ -76,7 +76,6 @@ in
         # Wayland-only and excluded. alacritty is intentionally NOT here —
         # Terminal.app remains available and unchanged.
         config.flake.modules.homeManager.vscode
-        config.flake.modules.homeManager.terminals
         # Fonts: on darwin this installs the face set + mirrors it into
         # ~/Library/Fonts/HomeManager/. See flake-modules/fonts.nix.
         config.flake.modules.homeManager.fonts
