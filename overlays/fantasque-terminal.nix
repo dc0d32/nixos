@@ -192,7 +192,7 @@ in
                 "$style" \
                 "${prev.dejavu_fonts}/share/fonts/truetype/DejaVuSansMono$dejavuStyle.ttf" \
                 "${prev.freefont_ttf}/share/fonts/truetype/FreeMono$freeStyle.ttf" \
-                ${prev.unifont}/share/fonts/opentype/unifont.otf \
+                ${prev.unifont}/share/fonts/opentype/unifont/unifont.otf \
                 ${noto}/NotoSansSymbols.ttf \
                 ${noto}/NotoSansSymbols2-Regular.otf \
                 ${noto}/NotoSansMath-Regular.otf \

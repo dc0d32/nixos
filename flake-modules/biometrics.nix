@@ -185,30 +185,38 @@ in
           # explicitly so we don't get stranded behind it on sudo /
           # bitwarden. Don't go below 13000 or fprintd becomes
           # unreachable.
+          # NixOS 26.11 renumbered the default PAM rule orders (unix moved from
+          # 12900 to 13100 on login/ly, deny from 13700 to 13900), and two hard-coded
+          # orders collided. The orders below are therefore RELATIVE to the
+          # service's own pam_unix rule, so a future renumbering cannot break them;
+          # the odd offsets (50) keep them clear of the round default orders.
           security.pam.services =
             let
-              mkReorder = { howdyOrder }: {
-                rules.auth = {
-                  fprintd.order = 13000;
-                  # Force deny last so we don't get stranded behind
-                  # it on services whose default deny is at 12500
-                  # (sudo, bitwarden).
-                  deny.order = 13100;
-                } // lib.optionalAttrs face {
-                  howdy.order = howdyOrder;
-                };
+              mkReorder = { name, howdyAbove }: {
+                rules.auth =
+                  let
+                    unix = config.security.pam.services.${name}.rules.auth.unix.order;
+                  in
+                  {
+                    # After the password prompt, as a final fallback.
+                    fprintd.order = unix + 50;
+                    # Force deny last (above every default rule on every service).
+                    deny.order = 19999;
+                  } // lib.optionalAttrs face {
+                    howdy.order = unix - howdyAbove;
+                  };
               };
-              # Face-first for sudo: howdy at the very top (below
-              # account 11000 range, above auth pam_unix 11700).
-              reorderFaceFirstSudo = mkReorder { howdyOrder = 11500; };
-              # Face-first for login/ly: leave room for
-              # unix-early(11700) and gnome_keyring(12200).
-              reorderFaceFirstLogin = mkReorder { howdyOrder = 12500; };
+              # Face-first for sudo: howdy at the very top (just above pam_unix;
+              # sudo has no keyring or unix-early rules in between).
+              reorderFaceFirstSudo = name: mkReorder { inherit name; howdyAbove = 150; };
+              # Face-first for login: below the keyring rules, just above pam_unix. The `ly`
+              # greeter's PAM service (NixOS 26.11) has no rules of its own: it substacks
+              # `login`, so this one entry covers both.
+              reorderFaceFirstLogin = name: mkReorder { inherit name; howdyAbove = 50; };
             in
             {
-              sudo = reorderFaceFirstSudo // { fprintAuth = lib.mkDefault true; };
-              login = reorderFaceFirstLogin // { fprintAuth = lib.mkDefault true; };
-              ly = reorderFaceFirstLogin // { fprintAuth = lib.mkDefault true; };
+              sudo = reorderFaceFirstSudo "sudo" // { fprintAuth = lib.mkDefault true; };
+              login = reorderFaceFirstLogin "login" // { fprintAuth = lib.mkDefault true; };
             };
 
           # ── Camera autodetect (face-only) ───────────────────────

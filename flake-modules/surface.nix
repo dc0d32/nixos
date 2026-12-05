@@ -128,8 +128,8 @@
           #
           # mkIf-gated on LUKS being in use because hosts without
           # encryption never see a prompt in initrd and don't need
-          # the larger systemd-stage-1 footprint.
-          boot.initrd.systemd.enable = lib.mkIf luksOn true;
+          # the larger systemd-stage-1 footprint. (NixOS 26.11 always uses the
+          # systemd initrd; the old enable switch is gone.)
 
           # When LUKS is on, expose the Surface keyboard chain to
           # both initrd module-resolution paths. availableKernelModules

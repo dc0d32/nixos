@@ -27,7 +27,7 @@
 # store and fine to build on the target host.
 #
 # The version assertion below is deliberate: the URL is version-pinned
-# ("2025-09", 6.2.0-30). When nixpkgs bumps `displaylink`, this overlay
+# ("2026-06", 6.3.0-48; moved from 6.2.0-30 with the NixOS 26.11 bump, URL hash checked against nixpkgs 2026-12-04). When nixpkgs bumps `displaylink`, this overlay
 # would otherwise silently pair a NEW evdi with an OLD userspace driver,
 # which fails at runtime in confusing ways. Failing loudly at eval time
 # with instructions is much kinder.
@@ -44,11 +44,11 @@
 final: prev:
 let
   # Keep in lockstep with the URL below. See header.
-  expectedVersion = "6.2.0-30";
+  expectedVersion = "6.3.0-48";
 
   # Both from nixpkgs' own requireFile message for ${expectedVersion}.
-  url = "https://www.synaptics.com/sites/default/files/exe_files/2025-09/DisplayLink%20USB%20Graphics%20Software%20for%20Ubuntu6.2-EXE.zip";
-  hash = "sha256-JQO7eEz4pdoPkhcn9tIuy5R4KyfsCniuw6eXw/rLaYE=";
+  url = "https://www.synaptics.com/sites/default/files/exe_files/2026-06/DisplayLink%20USB%20Graphics%20Software%20for%20Ubuntu6.3-EXE.zip";
+  hash = "sha256-cmmFbHUnBgxRMhXOG1o2/vB02Oicq4m8qxPfNCrM4Jg=";
 in
 {
   displaylink =
@@ -72,6 +72,6 @@ in
       ''
     else
       prev.displaylink.overrideAttrs (_: {
-        src = prev.fetchurl { inherit url hash; name = "displaylink-620.zip"; };
+        src = prev.fetchurl { inherit url hash; name = "displaylink-630.zip"; };
       });
 }

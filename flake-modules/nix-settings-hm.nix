@@ -55,7 +55,7 @@ in
   flake.modules.homeManager.nix-settings = { pkgs, lib, ... }:
     lib.mkMerge [
       # ── Linux: systemd-user timer ────────────────────────────────
-      (lib.mkIf pkgs.stdenv.isLinux {
+      (lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
         systemd.user.services.nix-gc-twostage = {
           Unit = {
             Description = "Two-stage Nix GC (user): --delete-older-than 14d, then keep 15 newest HM generations";
@@ -86,7 +86,7 @@ in
       # wall-clock time and, like a Persistent= timer, catches up at
       # the next opportunity if the Mac was asleep at the scheduled
       # moment. Sunday 03:15 local mirrors the Linux "weekly" cadence.
-      (lib.mkIf pkgs.stdenv.isDarwin {
+      (lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
         launchd.agents.nix-gc-twostage = {
           enable = true;
           config = {

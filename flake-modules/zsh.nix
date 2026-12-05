@@ -52,7 +52,7 @@
           gl = "git log --oneline --graph --decorate";
           lg = "lazygit";
         };
-        initContent = lib.optionalString pkgs.stdenv.isDarwin ''
+        initContent = lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
           # macOS updates overwrite /etc/zshrc, nuking the Nix daemon
           # hook the installer placed there. Source it from ~/.zshrc so
           # nix stays on PATH regardless. Idempotent — harmless if
@@ -280,8 +280,10 @@
         # up Ctrl-T / **<tab> picks and zoxide jumps. (eza/bat are in
         # home.packages below; programs.eza is enabled in this module.)
         defaultCommand = "fd --hidden";
-        changeDirWidgetCommand = "fd --type d";
-        fileWidgetCommand = "fd --type f";
+        changeDirWidget.command = "fd --type d";
+        fileWidget.command = "fd --type f";
+        # Atuin owns Ctrl-R; an empty command tells fzf (home-manager 26.11) to yield the binding.
+        historyWidget.command = "";
         defaultOptions = [
           "--preview 'if [ -d {} ]; then eza --tree --level=1 --color=always --icons=always {}; else bat --color=always {}; fi'"
         ];

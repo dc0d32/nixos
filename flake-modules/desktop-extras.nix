@@ -73,6 +73,7 @@
     # Bibata Modern Classic: black/white, color only on animated frames.
     # Retire if cursor preference changes.
     home.pointerCursor = {
+      enable = true;
       package = pkgs.bibata-cursors;
       name = "Bibata-Modern-Classic";
       size = 16;

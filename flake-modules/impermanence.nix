@@ -301,9 +301,9 @@
 
         # ── root-rollback in initrd (btrfs subvol OR zfs dataset) ──
         # systemd-stage-1 initrd: required for the rollback service to
-        # fire before sysroot mount. The legacy script-stage-1 initrd
-        # can't run a systemd unit at all.
-        boot.initrd.systemd.enable = lib.mkDefault true;
+        # fire before sysroot mount. NixOS 26.11 removed the scripted
+        # initrd, so `boot.initrd.systemd.enable` no longer exists and the
+        # systemd initrd is always in use.
 
         # The rollback tool in initrd: btrfs-progs (btrfs) or zfs (zfs).
         boot.initrd.systemd.initrdBin =
