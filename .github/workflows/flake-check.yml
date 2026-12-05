@@ -18,9 +18,13 @@ concurrency:
 
 jobs:
   check:
+    # The weekly lock-update job already ran this same check on the exact tree it opens a pull request for and
+    # posts the result as a commit status; bot-opened pull requests would otherwise wait for a manual approval
+    # and repeat a 15-minute build. A human push to that branch (or any other pull request) still runs it.
+    if: github.event_name != 'pull_request' || github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # `nix flake check` realizes every host's system closure + each
       # user's HM activation package — multiple GB. GitHub runners ship
@@ -30,7 +34,7 @@ jobs:
           sudo rm -rf /opt/hostedtoolcache /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup
           df -h /
 
-      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
         with:
           # Pull niri (and friends) from the same binary caches the
           # flake's NixOS module trusts, so CI doesn't compile them from
