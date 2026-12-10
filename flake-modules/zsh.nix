@@ -158,7 +158,13 @@
               esac
             else
               local h="$(hostname)"
-              echo "''${h%%.*}"   # strip any DNS domain (e.g. pb-mb.lan → pb-mb)
+              h="''${h%%.*}"   # strip any DNS domain (e.g. pb-mb.lan → pb-mb)
+              # macOS renames the Mac (pb-mb → pb-mb-2, -3, …) when Bonjour sees a
+              # name clash; the flake knows only the base name.
+              if [[ "$(uname)" == Darwin && $h =~ '^(.+)-[0-9]+$' ]]; then
+                h="''${match[1]}"
+              fi
+              echo "$h"
             fi
           }
 
