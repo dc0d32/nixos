@@ -59,15 +59,9 @@ let
   # HM pkgs instance via the shared factory in ../mk-pkgs.nix (overlays
   # + allowUnfree + allowAliases=false), resolved for aarch64-darwin.
   hmPkgs = config.flake.lib.mkPkgs system;
-in
-{
-  # Note: this host sets NO top-level (flake-parts level) options. It
-  # deliberately does NOT redeclare `git`/`locale` — those are
-  # flake-parts singletons already set to this same author's identity by
-  # the Linux host bridges, and redeclaring them with a different value
-  # would conflict (same value would be redundant). pb-mb inherits them.
 
-  configurations.homeManager."${user}@${hostName}" = {
+  # Shared by the two names below.
+  hmConfig = {
     pkgs = hmPkgs;
     module = {
       imports = config.flake.lib.bundles.homeManager.dev ++ [
@@ -92,5 +86,22 @@ in
       home.homeDirectory = "/Users/${user}";
       home.stateVersion = stateVersion;
     };
+  };
+
+in
+{
+  # Note: this host sets NO top-level (flake-parts level) options. It
+  # deliberately does NOT redeclare `git`/`locale` — those are
+  # flake-parts singletons already set to this same author's identity by
+  # the Linux host bridges, and redeclaring them with a different value
+  # would conflict (same value would be redundant). pb-mb inherits them.
+
+  configurations.homeManager = {
+    "${user}@${hostName}" = hmConfig;
+    # `nh home switch` guesses `<user>@<hostname>` and then plain `<user>`. macOS renames
+    # a Mac's hostname (pb-mb -> pb-mb-2, -3 ...) when Bonjour sees a name clash, which
+    # silently breaks the first guess, so the bare user name is published too. Only this
+    # Mac config uses it (the NixOS auto-upgrade matches `@<host>` suffixes, so it ignores it).
+    "${user}" = hmConfig;
   };
 }
