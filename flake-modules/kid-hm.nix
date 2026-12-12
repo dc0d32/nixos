@@ -69,6 +69,17 @@
     lockoutType = "lock";
   };
 
+  # Kids who are grounded. Their LOCAL timekpr budgets are written as zero (timekpr.users.<u>.grounded), so a laptop that
+  # cannot reach the controller (taken off the LAN) still gives them no time instead of falling back to the defaults
+  # above. Pair it with Lock in the controller (instant, no deploy); lifting a grounding means removing the name here,
+  # deploying, and pressing Unlock. Single source for every host that renders kid policy (pb-t480, m-pc).
+  flake.lib.kidGrounded = [ "s" ];
+
+  # Per-user policy: the shared policy, plus `grounded` for the grounded kids.
+  flake.lib.kidTimekprFor = user:
+    config.flake.lib.kidTimekprPolicy
+    // (if builtins.elem user config.flake.lib.kidGrounded then { grounded = true; } else { });
+
   # Where the shared-budget controller lives, and the token the agents
   # present on POST /report. Single source of truth so a host bridge and
   # ursa can't drift apart.

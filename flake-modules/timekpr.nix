@@ -170,6 +170,22 @@ let
           one.
         '';
       };
+      grounded = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+        description = ''
+          Grounded: this user's daily, weekly and monthly budgets are written as zero, so the daemon sees no time left
+          on any day (`time_left = limit_today - spent`, never below zero) and locks the session per `lockoutType`.
+          The window and budget options still have to be set (they document what the policy is when the grounding is
+          lifted) but are not what the daemon sees while this is true.
+
+          Why this exists as well as the controller's Lock (timekpr-central): the Lock only reaches a host that can
+          report to the controller, and an agent that cannot (laptop off the LAN, controller down) falls back to the
+          LOCAL config. A grounded user therefore needs the local config to say zero too, or taking the laptop offline
+          would restore the default budget. Lifting it means removing the user from `flake.lib.kidGrounded`, deploying,
+          and pressing Unlock in the controller.
+        '';
+      };
       lockoutType = lib.mkOption {
         type = lib.types.enum [ "lock" "suspend" "suspendwake" "terminate" "kill" "shutdown" ];
         default = "terminate";
@@ -258,7 +274,7 @@ let
     map
       (day: {
         hours = renderAllowedHours (hoursFor day);
-        budgetSec = budgetFor day * 60;
+        budgetSec = if u.grounded then 0 else budgetFor day * 60;
       })
       dayNames;
 
@@ -282,7 +298,7 @@ let
     in
     ''
       [DOCUMENTATION]
-      #### managed by flake-modules/timekpr.nix.
+      #### managed by flake-modules/timekpr.nix.${lib.optionalString u.grounded " GROUNDED: every budget below is zero (flake.lib.kidGrounded)."}
       #### re-seeded automatically whenever the declared policy changes
       #### (see the seed-stamp service below); runtime edits made with
       #### timekpra/timekprc survive until then.

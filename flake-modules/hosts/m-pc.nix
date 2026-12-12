@@ -207,7 +207,7 @@ in
       # This renders the LOCAL cap. The cross-host pool that keeps m from
       # spending it once here and once on pb-t480 is the `timekpr-sync`
       # block below.
-      timekpr.users = lib.genAttrs kidUsers (_: config.flake.lib.kidTimekprPolicy);
+      timekpr.users = lib.genAttrs kidUsers config.flake.lib.kidTimekprFor;
 
       # Keep the admin account out of timekpr's sight entirely. Without
       # this, logging in as `p` here enrolls it and auto-writes an

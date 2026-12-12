@@ -234,7 +234,7 @@ in
       # Note Friday is a school day (4h budget) but Friday night curfew
       # is the looser 23:00 because Saturday isn't school. The two axes
       # are independent — that's the whole point of the *ByDay form.
-      timekpr.users = lib.genAttrs kidUsers (_: config.flake.lib.kidTimekprPolicy);
+      timekpr.users = lib.genAttrs kidUsers config.flake.lib.kidTimekprFor;
 
       # p is excluded from timekpr entirely — not merely absent from
       # `timekpr.users`. Without this the daemon enrolls p on first login
