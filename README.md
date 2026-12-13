@@ -56,7 +56,7 @@ Design choices:
 - **Everything declarative**: no separate dotfiles repo. User configs
   live under `flake-modules/<feature>.nix`.
 - **Compositor**: niri. **Shell**: zsh. **Editor**: vim.
-  **Terminal**: alacritty (native Terminal.app on macOS).
+  **Terminal**: kitty on Linux and macOS (macOS keeps Terminal.app, which cannot be removed); Windows Terminal, styled like kitty, on native Windows.
 - **No secrets module yet** — added later if needed (sops-nix or agenix).
 
 ## Day-to-day
@@ -237,9 +237,13 @@ layout overrides them while it exists. Key external monitors by
 connector name like `DP-2` — connector numbering depends on which port a
 dock routes the monitor through and isn't stable across docks.
 
-The only managed terminal is Alacritty (Terminal.app on macOS stays as it is). WezTerm, Ghostty and
-Tabby were removed on 2026-12-04 (not used); `hm_win --setup` uninstalls Tabby and removes the old
-WezTerm folder and shortcuts from a Windows machine that had them.
+Managed terminals: kitty on Linux and macOS (`flake-modules/kitty.nix`; it has the kitty keyboard and
+graphics protocols) and Windows Terminal on native Windows, with its profile generated from the same look
+(`flake.lib.kittyLook`: kitty's palette, padding and cursor); kitty has no official Windows build. Alacritty was
+retired on every platform on 2026-12-12. Terminal.app on macOS stays because macOS cannot remove it. WezTerm, Ghostty
+and Tabby were removed on 2026-12-04 (not used); `hm_win --setup` uninstalls Tabby and removes the old
+WezTerm folder and shortcuts from a Windows machine that had them. Inside kitty, `ssh` is aliased to
+`kitten ssh` so remote hosts get the `xterm-kitty` terminfo entry.
 
 ## Project dev shells (templates)
 

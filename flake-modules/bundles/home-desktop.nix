@@ -5,16 +5,16 @@
 # `desktop-shell`), lockscreen (swaylock-effects), browsers (firefox
 # as primary daily driver, chrome as fallback / for sites that
 # need a chromium engine), editor with GUI (vscode), terminal
-# (alacritty), audio DSP daemon
+# (kitty), audio DSP daemon
 # (easyeffects via the audio module — preset/IRS deployment is
 # host-controlled by setting `audio.presetsDir`/`irsDir`/`autoloads`
 # on the host bridge), and friends. Currently consumed by my
 # account on pb-x1 and pb-t480.
 #
 # = dev ++ [
-#     alacritty audio bluetooth chrome desktop-extras
+#     audio bluetooth chrome desktop-extras
 #     desktop-shell file-manager fonts hardware-hacking idle
-#     lockscreen niri polkit-agent vscode wallpaper
+#     kitty lockscreen niri polkit-agent vscode wallpaper
 #   ]
 #
 # Modules intentionally NOT in this bundle (per-host opt-in, because
@@ -39,7 +39,6 @@
   flake.lib.bundles.homeManager.desktop =
     config.flake.lib.bundles.homeManager.dev
     ++ (with config.flake.modules.homeManager; [
-      alacritty
       audio
       bluetooth
       chrome
@@ -50,6 +49,7 @@
       file-manager
       fonts
       idle
+      kitty
       lockscreen
       niri
       polkit-agent

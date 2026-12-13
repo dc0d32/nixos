@@ -107,7 +107,7 @@
             [ -z "$(find "$dir/.direnv" -maxdepth 1 -name refreshed -mtime -7 2>/dev/null)" ]
           }
           if [ ! -t 1 ] && { [ ! -e "$dir/.direnv/python/bin/python" ] || stale; }; then
-            exec ${pkgs.alacritty}/bin/alacritty -e "$0" "$@"
+            exec ${pkgs.kitty}/bin/kitty "$0" "$@"
           fi
 
           pause() { if [ -t 0 ]; then read -r -p "Press Enter to close. " _ || true; fi; }

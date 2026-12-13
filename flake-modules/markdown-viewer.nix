@@ -27,7 +27,7 @@
 #   --style dark
 #       `auto` asks the terminal for its background colour (OSC 11) and
 #       picks light/dark from the answer. That round trip needs a
-#       terminal that answers — true in alacritty, not true under
+#       terminal that answers — true in kitty, not true under
 #       systemd or a bare pty, where it falls back to a style that
 #       leaves the Markdown source visible. Every terminal in this
 #       config is dark, so state it and never ask.
@@ -69,7 +69,7 @@ let
   # know what Markdown is, leftover `##` reads as broken output.
   #
   # Colours are this desktop's palette (the Nord-ish set used by waybar,
-  # fuzzel, mako and alacritty), so the guide looks like it belongs to
+  # fuzzel, mako and the terminal), so the guide looks like it belongs to
   # the machine rather than to glow.
   #
   # Schema note: keys are snake_case and a style file is used WHOLE —
@@ -244,9 +244,10 @@ in
         # glow renders a ```mermaid block as a syntax-highlighted code
         # block, i.e. as source. mermaid-ascii turns the common diagram
         # types into text, which is what a pager can actually show
-        # (alacritty implements no image protocol, so the PNG/SVG that
-        # mermaid-cli would emit is not displayable — and mermaid-cli is
-        # a 2.1 GiB Chromium closure besides).
+        # (this was written for alacritty, which has no image protocol, so
+        # the PNG/SVG that mermaid-cli would emit was not displayable. kitty
+        # has one, but mermaid-cli is a 2.1 GiB Chromium closure besides,
+        # and the guide is also read on Windows and over SSH).
         #
         # It is applied CONSERVATIVELY, because mermaid-ascii 1.4.0
         # handles only a subset and fails in two different ways:

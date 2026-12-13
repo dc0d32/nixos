@@ -63,6 +63,14 @@
         '' + ''
           bindkey -e
 
+          # kitty sets TERM=xterm-kitty, and a host without that terminfo entry
+          # answers "unknown terminal type". `kitten ssh` installs it on the
+          # remote side first. Only inside kitty, so plain ssh is untouched
+          # elsewhere (scripts do not see aliases).
+          if [[ "$TERM" == xterm-kitty ]] && (( $+commands[kitten] )); then
+            alias ssh='kitten ssh'
+          fi
+
           # Home / End / Delete — make the navigation keys work across
           # terminals (alacritty, Windows Terminal, the VS Code terminal,
           # and inside tmux). `bindkey -e` only gives the emacs chords

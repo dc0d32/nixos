@@ -1,14 +1,12 @@
-# alacritty — GPU-accelerated terminal.
+# alacritty — settings kept only for the retired Windows wiring.
 #
-# Pattern A: hosts opt in by importing this module.
+# Alacritty was the Linux terminal until 2026-12-12 (now kitty, flake-modules/kitty.nix) and was retired on
+# native Windows the same day (Windows Terminal, styled like kitty). Nothing installs it any more. This module
+# still publishes `flake.lib.alacrittySettings` because the gated `enableAlacritty` code in
+# flake-modules/windows/windows.nix (currently false) reads it; delete both once every Windows machine has run
+# `hm_win --setup` (which uninstalls the Scoop and winget copies).
 #
-# Also publishes `flake.lib.alacrittySettings` so the native-Windows
-# generator (flake-modules/windows/windows.nix, `hm_win`) emits an
-# alacritty.toml from the same definition.
-#
-# Retire when: alacritty is dropped in favor of a different terminal
-#   (e.g. foot, kitty), or when no host in the repo wants a
-#   GUI terminal at all.
+# Retire when: that gated code is deleted.
 { ... }:
 let
   # ESC[5~ / ESC[6~ — the byte sequences a terminal sends for PageUp /
@@ -65,13 +63,6 @@ let
 in
 {
   # Published so the native-Windows generator (hm_win) can emit an
-  # alacritty.toml from the exact same definition.
+  # alacritty.toml from the definition above.
   flake.lib.alacrittySettings = settings;
-
-  flake.modules.homeManager.alacritty = {
-    programs.alacritty = {
-      enable = true;
-      inherit settings;
-    };
-  };
 }

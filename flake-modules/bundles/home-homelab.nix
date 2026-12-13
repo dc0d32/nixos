@@ -4,7 +4,7 @@
 # a *tasteful subset* of the desktop experience — the full base shell
 # customization (zsh.nix: starship/eza/atuin/fzf/zoxide/bat/ripgrep/fd/…)
 # plus the AI CLI tools carried over from the desktop, plus homelab-specific
-# extras (docker/ZFS TUIs + aliases). NO GUI (niri/alacritty/vscode/browsers)
+# extras (docker/ZFS TUIs + aliases). NO GUI (niri/kitty/vscode/browsers)
 # and no build-deps (servers run compose stacks, they don't compile).
 #
 # = base ++ [ ai-cli, homelab-terminal ]

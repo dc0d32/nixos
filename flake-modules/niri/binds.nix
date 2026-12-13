@@ -33,7 +33,7 @@
 
       "Mod+T" = {
         hotkey-overlay.title = "Open a terminal";
-        action.spawn = "alacritty";
+        action.spawn = "kitty";
       };
       # GUI file manager — Thunar. yazi is still installed via
       # desktop-extras and remains usable from any terminal; this

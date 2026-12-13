@@ -60,7 +60,7 @@
 #   the kids' PATH too and a probe alone would leak them.
 # * The module lives in the BASE bundle, so it is also evaluated on
 #   headless WSL and on macOS. Everything desktop-shaped — the keybind,
-#   the launcher entry, the login notification, the alacritty re-exec —
+#   the launcher entry, the login notification, the kitty re-exec —
 #   is gated on `hasNiri`, computed from the DECLARED-option tree
 #   (`options.programs ? niri`). The zsh greeting is deliberately NOT
 #   gated: on a headless host it's the only push surface there is.
@@ -1240,20 +1240,20 @@ in
           ${lib.optionalString hasNiri ''
             # Launched from the app menu, the bar or a notification there is
             # no terminal attached at all, so re-run ourselves inside one.
-            # Inside alacritty stdout IS a tty, so this recurses exactly
+            # Inside kitty stdout IS a tty, so this recurses exactly
             # once.
             #
             # stdin is tested as well as stdout, and that matters: testing
             # stdout alone means `guide | head` or `guide > out.md` typed at
-            # a shell pops an alacritty window instead of writing to the
+            # a shell pops a kitty window instead of writing to the
             # pipe. A launcher/bar/systemd invocation has neither.
             #
-            # alacritty is deliberately taken from PATH rather than pinned:
+            # kitty is deliberately taken from PATH rather than pinned:
             # it comes from the same bundles this module ships in, and
             # pinning it here would drag a second copy into the closure.
             if [ ! -t 0 ] && [ ! -t 1 ] && [ -n "''${WAYLAND_DISPLAY:-}" ] \
-               && command -v alacritty >/dev/null 2>&1; then
-              exec alacritty --title "Help & Tips" -e "$0" "$@"
+               && command -v kitty >/dev/null 2>&1; then
+              exec kitty --title "Help & Tips" "$0" "$@"
             fi
           ''}
           ${adminCheck}

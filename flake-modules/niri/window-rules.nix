@@ -41,7 +41,7 @@
         # colored rectangle filling the entire window area
         # (the "background" mode). For opaque apps that's
         # invisible (their pixels cover it); for translucent
-        # rules (alacritty, VS Code, Chrome, PiP) that solid
+        # rules (kitty, VS Code, Chrome, PiP) that solid
         # backdrop occludes the wallpaper / live-composite blur
         # and makes the window look gray instead of frosted.
         # Disabling it globally means the focus ring/border
@@ -79,18 +79,18 @@
         #
         # Apps that intentionally have transparent regions (or
         # that we want translucent for visual effect, like
-        # alacritty's macOS-style frosted-glass look) are NOT
+        # kitty's macOS-style frosted-glass look) are NOT
         # excluded, so the focused/unfocused opacity dim applies
         # on top of any built-in transparency and the catch-all
-        # blur shows through cleanly behind them. Alacritty has
+        # blur shows through cleanly behind them. kitty has
         # an additional explicit per-app rule below that
         # overrides the catch-all 0.7 with 0.85, picked to match
         # the macOS Terminal "Pro"/"Basic" profile feel.
         #
         # Resulting opacity matrix (niri's per-window-rule opacity
         # is last-match-wins, not multiplicative):
-        #   focused alacritty:                          0.85
-        #   unfocused alacritty:                        0.85
+        #   focused kitty:                              0.85
+        #   unfocused kitty:                            0.85
         #   focused VS Code:                            0.85
         #   unfocused VS Code:                          0.85
         #   focused Chrome/Chromium:                    0.85
@@ -121,7 +121,7 @@
           opacity = 0.7;
         }
 
-        # macOS-style frosted-glass terminal. Alacritty paints
+        # macOS-style frosted-glass terminal. kitty paints
         # opaque, so the only way to get see-through is at the
         # compositor level. We override the catch-all 0.7 with
         # 0.85 (close to the macOS Terminal default) in both
@@ -134,7 +134,7 @@
         # keeps the focus ring from filling the window area
         # with a solid backdrop and occluding the blur.
         {
-          matches = [{ app-id = "^Alacritty$"; }];
+          matches = [{ app-id = "^kitty$"; }];
           opacity = 0.85;
         }
 

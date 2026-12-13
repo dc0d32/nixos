@@ -41,7 +41,7 @@
 #     + build-deps (gcc/make/cmake, python3, nodejs, tree-sitter,
 #       archive/transfer CLIs, …)
 #   kid desktop-specific:
-#   - alacritty                            terminal emulator
+#   - kitty                                terminal emulator
 #   - audio                                easyeffects daemon (passthrough
 #                                          unless host sets presets/IRS;
 #                                          ensures kids get the same
@@ -104,7 +104,6 @@
   flake.lib.bundles.homeManager.kid =
     config.flake.lib.bundles.homeManager.dev
     ++ (with config.flake.modules.homeManager; [
-      alacritty
       audio
       bluetooth
       chrome
@@ -118,6 +117,7 @@
       hardware-hacking
       idle
       kid-launcher
+      kitty
       lockscreen
       math-tools
       niri

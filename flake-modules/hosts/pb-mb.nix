@@ -32,8 +32,8 @@
 # darwin, installs the face set into the profile and mirrors it into
 # ~/Library/Fonts/HomeManager/ for Core Text). Wayland desktop, audio,
 # bluetooth, power/battery, biometrics, disko/impermanence/backup are
-# Linux-only and deliberately absent. No alacritty here — macOS ships
-# Terminal.app remains the default; no extra terminals are installed.
+# Linux-only and deliberately absent. Terminal: kitty (added 2026-12-12); Terminal.app
+# stays because macOS cannot remove it, and no other terminal is installed.
 #
 # Bootstrap on the Mac (after installing Nix + enabling flakes):
 #   nix run home-manager/master -- switch --flake .#'p@pb-mb'
@@ -67,9 +67,9 @@ let
       imports = config.flake.lib.bundles.homeManager.dev ++ [
         # Thin GUI slice. vscode is a cross-platform HM module; the rest
         # of the desktop bundle (niri/waybar/mako/lockscreen/etc.) is
-        # Wayland-only and excluded. alacritty is intentionally NOT here —
-        # Terminal.app remains available and unchanged.
+        # Wayland-only and excluded. kitty is the terminal here too.
         config.flake.modules.homeManager.vscode
+        config.flake.modules.homeManager.kitty
         # Fonts: on darwin this installs the face set + mirrors it into
         # ~/Library/Fonts/HomeManager/. See flake-modules/fonts.nix.
         config.flake.modules.homeManager.fonts

@@ -238,7 +238,7 @@ in
     # composite), so this only actually shows up where we've
     # intentionally made things translucent — the waybar bar (CSS
     # alpha < 1), fuzzel launcher, mako notifications, and the
-    # per-app translucent windows (alacritty, VS Code, Chrome,
+    # per-app translucent windows (kitty, VS Code, Chrome,
     # PiP). xray=false uses live-composite mode (blurs the actual
     # composite of whatever is below); flip to xray=true for the
     # cheaper wallpaper-only sample if GPU cost ever shows up.

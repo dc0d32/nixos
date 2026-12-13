@@ -53,7 +53,7 @@
         # function does NOT concatenate lists — two modules both defining
         # `modules-right` is an eval error, not a merge. `guide` is
         # resolved from PATH: waybar spawns it without a terminal, and the
-        # wrapper re-execs itself inside alacritty when it notices.
+        # wrapper re-execs itself inside kitty when it notices.
         # Degrades to a no-op button if discovery isn't imported.
         "custom/help" = {
           format = "<span size='xx-large' rise='-2pt'>󰋗</span>";
@@ -89,7 +89,7 @@
           format-icons = [ "󰤯" "󰤟" "󰤢" "󰤥" "󰤨" ];
           tooltip-format = "{ifname}: {ipaddr}";
           tooltip-format-wifi = "{essid} ({signalStrength}%)\n{ifname}: {ipaddr}";
-          on-click = "${pkgs.alacritty}/bin/alacritty --title nmtui -e ${pkgs.networkmanager}/bin/nmtui";
+          on-click = "${pkgs.kitty}/bin/kitty --title nmtui ${pkgs.networkmanager}/bin/nmtui";
         };
         bluetooth = {
           format-on = "";
@@ -173,7 +173,7 @@
       enable = true;
       settings = {
         main = {
-          terminal = "alacritty";
+          terminal = "kitty";
           layer = "overlay";
           width = 50;
           font = "monospace:size=7";

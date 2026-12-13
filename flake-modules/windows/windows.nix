@@ -97,9 +97,16 @@ let
     sha256 = "DCB2719EF346DAB5B609FCB193A5F13CFC4B0502E3F4DE1AD43D349477402F47";
   };
 
-  # ── Alacritty on Windows: ENABLED ───────────────────────────────────
-  # Alacritty was dropped as a Windows terminal on 2026-08-31 and re-enabled
-  # on 2026-11-08 at the maintainer's request. KNOWN TRADE-OFF: on Windows it
+  # ── Alacritty on Windows: RETIRED (2026-12-12) ──────────────────────
+  # Windows Terminal is the one terminal on Windows, styled to match kitty on Linux and macOS
+  # (`windowsTerminalSettings` below, from flake.lib.kittyLook). Dropped on 2026-08-31, re-enabled on
+  # 2026-11-08 at the maintainer's request, retired again on 2026-12-12 because it needs the Mesa
+  # software-GL workaround over RDP and has the font-fallback overlap described next, while Windows
+  # Terminal handles both and (1.25) speaks the kitty keyboard protocol. With the flag false setup.ps1
+  # uninstalls any Scoop copy (`scoopRetired`) and skips the Mesa step; the winget copy is in the
+  # retired winget list. The code gated on the flag is kept so it can be switched back on; delete it,
+  # `mesaGL` and flake-modules/alacritty.nix once every Windows machine has run `hm_win --setup`.
+  # The notes below describe why it was a poor fit. KNOWN TRADE-OFF: on Windows it
   # delegates glyph fallback to DirectWrite's system fallback, which — unlike
   # Linux fontconfig — cannot be pointed at a monospace face, so glyphs
   # missing from the primary font fall back to a *proportional* face and
@@ -119,7 +126,7 @@ let
   # installed copy (see `scoopRetired`), so flipping it off actively removes
   # Alacritty on the next `hm_win`/`--setup` run rather than merely ceasing
   # to install it.
-  enableAlacritty = true;
+  enableAlacritty = false;
 
   # ── Package sources ─────────────────────────────────────────────────
   # Scoop is the DEFAULT for the CLI toolkit — most of these are single
@@ -131,6 +138,11 @@ let
   # actually block (symptom: "'<tool>' isn't installed correctly"). For
   # those, winget's signed Program-Files install is the fix. winget IDs
   # verified against microsoft/winget-pkgs.
+
+  # winget packages that move fast and gain features we configure (psmux 3.4.0 added the extended-keys
+  # options this config sets, and fixed mouse and Alacritty input bugs). Step 1 installs only what is
+  # missing, so these are also upgraded when already installed; `winget upgrade` does nothing when current.
+  wingetKeepCurrent = [ "marlocarlo.psmux" ];
 
   # System apps via winget (7-Zip first — Scoop uses it as its extractor).
   wingetSystem = [
@@ -318,12 +330,42 @@ let
       # per launch, a normal title bar, and no tab/profile strip while only
       # one session is open. Existing profiles and keybindings remain intact
       # underneath. Windows Terminal caps history at 32767.
+      #
+      # The look follows kitty on Linux and macOS (flake.lib.kittyLook in flake-modules/kitty.nix): kitty's
+      # colour palette as the scheme `kitty`, 8 px padding, a beam cursor, the same Fantasque Nerd Font Mono
+      # family, and the same 85% frosted-glass window niri gives kitty on Linux.
       windowsTerminalSettings =
         let
-          alacritty = config.flake.lib.alacrittySettings;
+          look = config.flake.lib.kittyLook;
+          c = look.colors;
+          at = lib.elemAt c.palette;
         in
         (pkgs.formats.json { }).generate "windows-terminal.json" {
           defaultProfile = "{574e775e-4f2a-5b96-ac1e-a2962a402336}";
+          # Merged by name on deploy (see the jq in hm_win), so a user's own schemes stay.
+          schemes = [{
+            name = "kitty";
+            background = c.background;
+            foreground = c.foreground;
+            cursorColor = c.cursor;
+            selectionBackground = c.selection_background;
+            black = at 0;
+            red = at 1;
+            green = at 2;
+            yellow = at 3;
+            blue = at 4;
+            purple = at 5;
+            cyan = at 6;
+            white = at 7;
+            brightBlack = at 8;
+            brightRed = at 9;
+            brightGreen = at 10;
+            brightYellow = at 11;
+            brightBlue = at 12;
+            brightPurple = at 13;
+            brightCyan = at 14;
+            brightWhite = at 15;
+          }];
           windowSettings = {
             alwaysShowTabs = false;
             "compatibility.enableUnfocusedAcrylic" = true;
@@ -333,9 +375,10 @@ let
             windowingBehavior = "useNew";
           };
           profileDefaults = {
-            adjustIndistinguishableColors = "indexed";
+            # kitty never recolours text; match it so the palette is shown as defined.
+            adjustIndistinguishableColors = "never";
             antialiasingMode = "grayscale";
-            colorScheme = "Campbell";
+            colorScheme = "kitty";
             cursorShape = "bar";
             font = {
               # The selected Fantasque face includes grid-safe terminal
@@ -346,16 +389,16 @@ let
               # CJK render properly through these.
               face = "FantasqueSansM Terminal Nerd Font Mono, Segoe UI Emoji, Nirmala UI, Leelawadee UI, Yu Gothic, Microsoft YaHei, Microsoft JhengHei, Malgun Gothic, Segoe UI Symbol";
               # Retain the established Windows size; DirectWrite's metrics
-              # make this the closest visual match to Alacritty at 12pt.
+              # make 13 the closest visual match to kitty's 12pt on Linux and macOS.
               size = 13;
               weight = "normal";
             };
             historySize = 32767;
             intenseTextStyle = "bold";
-            # Match niri's Alacritty rule: 85% opacity with blur in both
+            # Match niri's kitty rule: 85% opacity with blur in both
             # focus states for the same macOS-style frosted-glass effect.
             opacity = 85;
-            padding = toString alacritty.window.padding.x;
+            padding = toString look.padding;
             scrollbarState = "hidden";
             unfocusedAppearance = {
               opacity = 85;
@@ -385,23 +428,16 @@ let
         # Generated by the nixos flake (hm_win). The QOL binds + status bar
         # come from flake.lib.tmuxPortableConfig — edit tmux.nix, not here.
         #
-        # Mouse is deliberately OFF on Windows (it is `on` in the Linux
-        # tmux.nix — this is a Windows-only override). psmux 3.3.8 forwards
-        # mouse reports to a pane as literal keystrokes when it decides the
-        # pane's program does not want the mouse (see psmux configuration.md
-        # "@mouse-force"). Under ConPTY, conhost echoes a TUI's
-        # `ESC[?1003;1006h` all-motion mouse-enable into the output stream,
-        # and psmux's per-window mouse-ownership state desyncs across window
-        # switches: after btop (or any mouse TUI) has run, the outer terminal
-        # is left stuck in all-motion (1003) tracking, so every idle mouse
-        # move floods the focused pane as `<35;col;rowM` garbage — corrupting
-        # btop on return-to-window and spraying the shell prompt. Turning
-        # psmux mouse off stops psmux enabling/forwarding mouse entirely, which
-        # eliminates the garbage. Trade: no psmux wheel-scroll or click/drag on
-        # Windows — scrollback is copy-mode (prefix `[`) + PgUp / vi keys.
-        # Retire when psmux fixes window-switch mouse-mode reassertion under
-        # ConPTY (tracking upstream: issues #597/#604 mouse keepalive/reassert).
-        set -g mouse off
+        # Mouse is ON again (owner decision 2026-12-12), matching the Linux tmux.nix. It was off since psmux 3.3.8,
+        # which forwarded mouse reports to a pane as literal keystrokes when it decided the pane's program did not
+        # want the mouse (see psmux configuration.md "@mouse-force"): under ConPTY, conhost echoes a TUI's
+        # `ESC[?1003;1006h` all-motion mouse-enable into the output stream and psmux's per-window mouse-ownership
+        # state desynced across window switches, so after btop the outer terminal was left stuck in all-motion
+        # tracking and every idle mouse move sprayed `<35;col;rowM` into the pane (issues #597/#604). psmux 3.4.0
+        # (2026-10-13) lists mouse fixes, and `wingetKeepCurrent` keeps psmux at least that new, but this has NOT
+        # been retested here. If the garbage comes back (run btop, switch windows, look for `<35;col;rowM` at the
+        # prompt), set this back to `off`. Trade when off: no psmux wheel-scroll or click/drag on panes.
+        set -g mouse on
         setw -g mode-keys vi
         set -g base-index 1
         setw -g pane-base-index 1
@@ -414,6 +450,14 @@ let
         # (Do NOT set tmux-256color here — Windows ships no terminfo for it,
         # which would leave child apps with a broken TERM.)
         set -g default-terminal "xterm-256color"
+
+        # Extended keys (psmux >= 3.4.0; wingetKeepCurrent below keeps it that new). A program inside that asks
+        # for them (Neovim, Copilot CLI with the kitty keyboard protocol) then gets Shift+Enter, Ctrl+Enter
+        # and friends as distinct keys; csi-u is the encoding kitty-protocol apps expect. psmux decodes the host
+        # terminal's CSI u itself (Windows Terminal 1.25 speaks the kitty keyboard protocol). Not in the shared
+        # tmux block: tmux needs `terminal-features` as well, and an older psmux rejects these options.
+        set -s extended-keys on
+        set -s extended-keys-format csi-u
 
         ${config.flake.lib.tmuxPortableConfig}
         # Reload this config in place (prefix r).
@@ -553,6 +597,17 @@ let
           } else {
             Write-Host "  winget install $id"
             winget install --exact --id $id --accept-package-agreements --accept-source-agreements --disable-interactivity
+          }
+        }
+
+        foreach ($id in @(${lib.concatMapStringsSep ", " (i: "'${i}'") wingetKeepCurrent})) {
+          if ($wingetIds.ContainsKey($id)) {
+            Write-Host "  winget upgrade (keep current): $id"
+            try {
+              winget upgrade --exact --id $id --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+            } catch {
+              Write-Warning "  winget upgrade $id failed: $($_.Exception.Message)"
+            }
           }
         }
 
@@ -1122,6 +1177,7 @@ let
         tmp="$(mktemp)"
         if jq --slurpfile managed "$src/windows-terminal.json" --arg dp "$wt_default" '
                . = (. + $managed[0].windowSettings)
+               | .schemes = (((.schemes // []) | map(select(.name != $managed[0].schemes[0].name))) + $managed[0].schemes)
                | .profiles = (.profiles // {})
                | .profiles.defaults = ((.profiles.defaults // {}) + $managed[0].profileDefaults)
                | .defaultProfile = $dp

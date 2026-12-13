@@ -80,6 +80,23 @@ in
       extraConfig = ''
         set -g renumber-windows on
         set -ga terminal-overrides ",*256col*:Tc"
+        # kitty's TERM (xterm-kitty) has no "256col" in it, so say truecolor explicitly.
+        set -ga terminal-overrides ",xterm-kitty:Tc"
+
+        # Extended keys (kitty keyboard protocol / CSI u). Without this tmux
+        # collapses Ctrl+I into Tab, Ctrl+M into Enter, drops Ctrl+Shift+<key>,
+        # Ctrl+Enter, Shift+Enter and friends, so editors and TUIs inside tmux
+        # never see them even when the outer terminal (kitty, alacritty >= 0.13)
+        # sends them. `extkeys` tells tmux the outer terminal can do it;
+        # `csi-u` is the encoding it hands to apps inside (the xterm default
+        # confuses apps that speak the kitty protocol). TERM is xterm-kitty,
+        # alacritty or xterm-256color, so match xterm* and alacritty*.
+        # Not in the portable block above: psmux (Windows) does not implement
+        # these options.
+        set -s extended-keys on
+        set -s extended-keys-format csi-u
+        set -as terminal-features 'xterm*:extkeys'
+        set -as terminal-features 'alacritty*:extkeys'
 
         ${tmuxPortableConfig}
         # Reload this config in place (prefix r).
