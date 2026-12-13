@@ -40,6 +40,10 @@ from pathlib import Path
 import psutil
 
 IS_WIN = os.name == "nt"
+# psmux runs one server per workspace: session and pane ids repeat from server to server, `list-panes -a` and
+# `set -g` reach only one server, so everything is addressed by workspace name and handled one workspace at a
+# time. AGENT_STATUS_PERSESSION=1 forces this mode on tmux (for testing).
+PER_SESSION = IS_WIN or os.environ.get("AGENT_STATUS_PERSESSION") == "1"
 POLL_SECONDS = float(os.environ.get("AGENT_STATUS_POLL", "1.0"))
 SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "nu", "pwsh", "powershell", "cmd", "xonsh"}
 
@@ -197,8 +201,8 @@ def records_dir():
     return d
 
 
-def record_path(sid, pane):
-    return records_dir() / f"{sid}_{pane.lstrip('%')}.json"
+def record_path(sid, key):
+    return records_dir() / f"{sid}_{hashlib.sha1(key.encode()).hexdigest()[:12]}.json"
 
 
 # ----------------------------------------------------------------------- hook
@@ -229,16 +233,24 @@ def cmd_hook(event):
     pane = os.environ.get("TMUX_PANE")
     if not pane:
         return 0
-    path = record_path(server_id(), pane)
+    workspace = os.environ.get("PSMUX_SESSION", "") if PER_SESSION else ""
+    key = f"{workspace}|{pane}" if workspace else pane
+    path = record_path(server_id(), key)
     if event.lower() == "sessionend":
         path.unlink(missing_ok=True)
         return 0
     session = payload.get("sessionId") or payload.get("session_id")
     if not session:
         return 0
-    rc, out = mux("display-message", "-p", "-t", pane, "#{pane_pid}")
+    if workspace:  # a bare %N could name a pane in any workspace's server
+        rc, out = mux("list-panes", "-s", "-t", workspace, "-F", "#{pane_id} #{pane_pid}")
+        pids = dict(ln.split(None, 1) for ln in out.splitlines() if " " in ln) if rc == 0 else {}
+        out = pids.get(pane, "")
+        rc = 0
+    else:
+        rc, out = mux("display-message", "-p", "-t", pane, "#{pane_pid}")
     launch = find_launch(int(out.strip())) if rc == 0 and out.strip().isdigit() else None
-    rec = {"pane": pane, "session": session, "cwd": payload.get("cwd", ""), "time": time.time()}
+    rec = {"pane": pane, "key": key, "session": session, "cwd": payload.get("cwd", ""), "time": time.time()}
     if launch is not None:
         try:
             rec.update(pid=launch.pid, created=launch.create_time(), argv=launch.cmdline())
@@ -270,24 +282,50 @@ def typed_line(pane, started):
 PANE_FIELDS = [
     "#{session_id}", "#{session_name}", "#{session_created}", "#{session_attached}", "#{window_id}",
     "#{window_index}", "#{window_name}", "#{window_active}", "#{pane_id}", "#{pane_active}",
-    "#{pane_dead}", "#{pane_current_path}", "#{pane_current_command}", "#{window_layout}",
+    "#{pane_dead}", "#{pane_current_path}", "#{pane_current_command}", "#{window_layout}", "#{pane_index}",
 ]
 
 
 def list_panes():
-    rc, out = mux("list-panes", "-a", "-F", "\t".join(PANE_FIELDS))
-    if rc != 0:
-        return None
+    fmt = "\t".join(PANE_FIELDS)
+    if not PER_SESSION:
+        rc, out = mux("list-panes", "-a", "-F", fmt)
+        if rc != 0:
+            return None
+        lines = out.splitlines()
+    else:
+        rc, names = mux("list-sessions", "-F", "#{session_name}")
+        if rc != 0:
+            return None
+        lines = []
+        for name in names.splitlines():
+            rc, out = mux("list-panes", "-s", "-t", name, "-F", fmt) if name else (1, "")
+            if rc == 0:
+                lines += out.splitlines()
     panes = []
-    for line in out.splitlines():
+    for line in lines:
         f = line.split("\t")
         if len(f) < len(PANE_FIELDS):
             continue
         panes.append(dict(
             sid=f[0], session=f[1], created=int(f[2] or 0), attached=int(f[3] or 0), wid=f[4],
             widx=int(f[5] or 0), wname=f[6], wactive=f[7] == "1", pane=f[8], pactive=f[9] == "1",
-            dead=f[10] == "1", path=f[11], cmd=f[12], layout=f[13]))
+            dead=f[10] == "1", path=f[11], cmd=f[12], layout=f[13], pidx=int(f[14] or 0),
+            key=f"{f[1]}|{f[8]}" if PER_SESSION else f[8]))
     return panes
+
+
+def pane_target(p):
+    """A target for commands on this pane that names its workspace when ids repeat across servers."""
+    return f"{p['session']}:{p['widx']}.{p['pidx']}" if PER_SESSION else p["pane"]
+
+
+def session_target(p):
+    return p["session"] if PER_SESSION else p["sid"]
+
+
+def window_target(p):
+    return f"{p['session']}:{p['widx']}" if PER_SESSION else p["wid"]
 
 
 class Poller:
@@ -301,28 +339,29 @@ class Poller:
         self.last_apply = 0.0
 
     def agents(self, panes):
-        live = {p["pane"] for p in panes}
+        live = {p["key"] for p in panes}
         out = {}
         for f in records_dir().glob(f"{self.srv}_*.json"):
             rec = read_json(f)
             if not rec:
                 continue
-            if rec["pane"] not in live or ("pid" in rec and not alive(rec["pid"], rec["created"])):
+            key = rec.get("key") or rec["pane"]
+            if key not in live or ("pid" in rec and not alive(rec["pid"], rec["created"])):
                 f.unlink(missing_ok=True)
                 continue
-            out[rec["pane"]] = rec
+            out[key] = rec
         return out
 
     def observe(self, panes, agents):
         """Per agent pane: waiting / working / bgwait / done / idle, with hysteresis and 'seen'."""
         result, notes = {}, []
         for p in panes:
-            rec = agents.get(p["pane"])
+            rec = agents.get(p["key"])
             if not rec:
                 continue
-            rc, screen = mux("capture-pane", "-p", "-t", p["pane"])
+            rc, screen = mux("capture-pane", "-p", "-t", pane_target(p))
             raw = classify(screen) if rc == 0 else "idle"
-            m = self.mem.setdefault(p["pane"], {"state": "idle", "quiet": 0})
+            m = self.mem.setdefault(p["key"], {"state": "idle", "quiet": 0})
             prev = m["state"]
             visible = p["attached"] > 0 and p["wactive"] and p["pactive"]
             if raw == "idle":
@@ -340,7 +379,7 @@ class Poller:
                 if new == "waiting" or (new == "done" and prev != "done"):
                     notes.append((new, p))
                 m["state"] = new
-            result[p["pane"]] = new
+            result[p["key"]] = new
         for gone in set(self.mem) - set(result):
             del self.mem[gone]
         write_json(state_dir() / f"mem_{self.srv}.json", self.mem)
@@ -349,11 +388,12 @@ class Poller:
     def compose(self, panes, states):
         sessions = {}
         for p in panes:
-            s = sessions.setdefault(p["sid"], dict(name=p["session"], created=p["created"], states=[], windows={}))
+            s = sessions.setdefault(p["session"], dict(sid=p["sid"], name=p["session"], created=p["created"],
+                                                       states=[], windows={}))
             w = s["windows"].setdefault(p["wid"], dict(states=[]))
-            if p["pane"] in states:
-                s["states"].append(states[p["pane"]])
-                w["states"].append(states[p["pane"]])
+            if p["key"] in states:
+                s["states"].append(states[p["key"]])
+                w["states"].append(states[p["key"]])
         return sorted(sessions.items(), key=lambda kv: (kv[1]["created"], kv[1]["name"]))
 
     def window_formats(self, order):
@@ -394,7 +434,7 @@ class Poller:
 
     def workspace_rows(self, order, norm_fmt, cur_fmt, counts):
         chips = []
-        for sid, s in order:
+        for _, s in order:
             top = top_state(s["states"])
             name = esc(s["name"])
             if top:
@@ -412,48 +452,65 @@ class Poller:
                 other = f" {st(bright, BAR)}{label} {st(TEXT, BAR)}{name} #[default]"
             else:
                 other = f" {st(MUTED, BAR)}{name} #[default]"
-            chips.append(f"#{{?#{{==:#{{session_id}},{sid}}},{cur},{other}}}")
+            chip = f"#{{?#{{==:#{{session_name}},{name}}},{cur},{other}}}"
+            # A custom status line is clickable only where a range says so. The session range carries the
+            # session id, which repeats from server to server on psmux, so it is left out there.
+            chips.append(chip if PER_SESSION else f"#[range=session|{s['sid']}]{chip}#[norange]")
         row0 = (f"#[align=left]#[default] {' '.join(chips)}#[align=right]{self.summary(counts)}"
                 f"{st(MUTED, BAR)} #H {st(ACCENT, BAR)}%H:%M #[default] ")
         row1 = (f"#[align=left]#[default]{st(MUTED, BAR)} #S {st(ACCENT, BAR)}› #[default]"
-                f"#{{W:{norm_fmt} ,{cur_fmt} }}")
+                f"#{{W:#[range=window|#{{window_index}}]{norm_fmt}#[norange] ,"
+                f"#[range=window|#{{window_index}}]{cur_fmt}#[norange] }}")
         return row0, row1
 
     def apply(self, order, states):
         counts = {}
-        for s in states.values():
-            counts[s] = counts.get(s, 0) + 1
-        norm, cur = self.window_formats(order)
-        row0, row1 = self.workspace_rows(order, norm, cur, counts)
-        want = {"wsf": norm, "wsc": cur, "sum": self.summary(counts), "multi": len(order) > 1,
-                "row0": row0, "row1": row1}
-        old, cmds = self.applied, []
-        if want["wsf"] != old.get("wsf"):
-            cmds.append(["set-window-option", "-g", "window-status-format", norm])
-        if want["wsc"] != old.get("wsc"):
-            cmds.append(["set-window-option", "-g", "window-status-current-format", cur])
-        if want["sum"] != old.get("sum"):
-            cmds.append(["set-option", "-g", "@agent_summary", want["sum"]])
-        if want["multi"]:
-            if want["row0"] != old.get("row0"):
-                cmds.append(["set-option", "-g", "status-format[0]", row0])
-            if want["row1"] != old.get("row1"):
-                cmds.append(["set-option", "-g", "status-format[1]", row1])
-            if not old.get("multi"):
-                cmds.append(["set-option", "-g", "status", "2"])
-        elif old.get("multi") is not False:
-            # The whole array: unsetting one element deletes it and leaves a blank row, not the default.
-            cmds += [["set-option", "-gu", "status-format"], ["set-option", "-g", "status", "on"]]
-        if cmds:
-            mux_batch(cmds)
-        self.applied = want
+        for v in states.values():
+            counts[v] = counts.get(v, 0) + 1
+        multi = len(order) > 1
+        summary = self.summary(counts)
+        # One server holds every workspace on tmux; on psmux each workspace is a server of its own and
+        # gets its own copy of the options, with window ids that are only meaningful inside it.
+        groups = [(name, [(name, s)]) for name, s in order] if PER_SESSION else [(None, order)]
+        applied = {}
+        for target, sub_order in groups:
+            norm, cur = self.window_formats(sub_order)
+            row0, row1 = self.workspace_rows(order, norm, cur, counts)
+            want = {"wsf": norm, "wsc": cur, "sum": summary, "multi": multi, "row0": row0, "row1": row1}
+            old, cmds = self.applied.get(target, {}), []
+            scope = ["-g"] + (["-t", target] if target else [])
+            window_opt = "set-option" if PER_SESSION else "set-window-option"
+            if want["wsf"] != old.get("wsf"):
+                cmds.append([window_opt, *scope, "window-status-format", norm])
+            if want["wsc"] != old.get("wsc"):
+                cmds.append([window_opt, *scope, "window-status-current-format", cur])
+            if want["sum"] != old.get("sum"):
+                cmds.append(["set-option", *scope, "@agent_summary", summary])
+            if multi:
+                if want["row0"] != old.get("row0"):
+                    cmds.append(["set-option", *scope, "status-format[0]", row0])
+                if want["row1"] != old.get("row1"):
+                    cmds.append(["set-option", *scope, "status-format[1]", row1])
+                if not old.get("multi"):
+                    cmds.append(["set-option", *scope, "status", "2"])
+            elif old.get("multi") is not False:
+                # The whole array: unsetting one element deletes it and leaves a blank row, not the default.
+                unset = ["-gu"] + (["-t", target] if target else [])
+                cmds += [["set-option", *unset, "status-format"], ["set-option", *scope, "status", "on"]]
+            if PER_SESSION:
+                for c in cmds:  # one invocation each: a chain would stay on the first workspace's server
+                    mux(*c)
+            elif cmds:
+                mux_batch(cmds)
+            applied[target] = want
+        self.applied = applied
 
     def notify(self, notes):
         for state, p in notes:
             g = STATES[state][0]
             text = (f"{g} {p['session']}:{p['wname']} is waiting for you" if state == "waiting"
                     else f"{g} {p['session']}:{p['wname']} finished")
-            mux("display-message", "-d", "4000", text)
+            mux("display-message", *(["-t", p["session"]] if PER_SESSION else []), "-d", "4000", text)
             if os.environ.get("AGENT_STATUS_NOTIFY", "1") == "0":
                 continue
             try:
@@ -468,12 +525,12 @@ class Poller:
     def snapshot(self, panes, agents):
         sessions = {}
         for p in panes:
-            s = sessions.setdefault(p["sid"], dict(name=p["session"], created=p["created"], attached=p["attached"],
+            s = sessions.setdefault(p["session"], dict(name=p["session"], created=p["created"], attached=p["attached"],
                                                    windows={}))
             w = s["windows"].setdefault(p["wid"], dict(index=p["widx"], name=p["wname"], layout=p["layout"],
                                                        active=p["wactive"], panes=[], custom_name=False))
             entry = dict(path=p["path"], active=p["pactive"])
-            rec = agents.get(p["pane"])
+            rec = agents.get(p["key"])
             if rec and (rec.get("argv") or rec.get("typed")):
                 entry["agent"] = dict(session=rec["session"], argv=rec.get("argv", []), typed=rec.get("typed", ""))
             w["panes"].append(entry)
@@ -544,35 +601,48 @@ def cmd_daemon():
         cur = read_json(lock)
         if not (cur and cur.get("pid") != me.pid and alive(cur["pid"], cur["created"])):
             break
+        if PER_SESSION:
+            # Every workspace's server runs the config's daemon line, but one daemon serves them all.
+            if cur.get("ok", True):
+                return 0
+            break  # the holder has lost its multiplexer and is about to exit: take over
         spid = server_pid()
         if spid and cur.get("spid") == spid:
             return 0  # already running for this server
         time.sleep(1.5)  # a daemon whose server died is about to notice and exit
     else:
         return 0
-    spid = server_pid()
-    write_json(lock, {"pid": me.pid, "created": me.create_time(), "spid": spid})
+    spid = "" if PER_SESSION else server_pid()
+
+    def stamp(ok=True):
+        write_json(lock, {"pid": me.pid, "created": me.create_time(), "spid": spid, "ok": ok})
+    stamp()
     poller, first, misses = Poller(), True, 0
     while True:
         cur = read_json(lock)
         if cur and cur.get("pid") != me.pid:
             return 0  # a newer daemon took over
-        now = server_pid()
-        if spid and now and now != spid:
-            return 0  # the server was replaced (it crashed and tmux was started again)
-        if now and not spid:
-            spid = now
-            write_json(lock, {"pid": me.pid, "created": me.create_time(), "spid": spid})
+        if not PER_SESSION:
+            now = server_pid()
+            if spid and now and now != spid:
+                return 0  # the server was replaced (it crashed and tmux was started again)
+            if now and not spid:
+                spid = now
+                stamp()
         try:
             ok = poller.tick(first)
         except Exception as e:  # keep polling through a transient failure
             ok = True
             (state_dir() / "daemon.log").open("a").write(f"{time.ctime()}: {e!r}\n")
         if ok:
+            if misses:
+                stamp()
             misses = 0
             first = False
         else:
             misses += 1
+            if misses == 1:
+                stamp(False)
             if misses >= 10:
                 if (read_json(lock) or {}).get("pid") == me.pid:
                     lock.unlink(missing_ok=True)
@@ -633,18 +703,22 @@ def restore_snapshot(sessions):
         for w in s["windows"]:
             p0 = w["panes"][0]
             target = ["new-session", "-d", "-s", s["name"]] if first else ["new-window", "-d", "-t", s["name"] + ":"]
-            rc, out = mux(*target, "-c", p0["path"] or ".", "-P", "-F", "#{window_id} #{pane_id}")
+            rc, out = mux(*target, "-c", p0["path"] or ".", "-P", "-F",
+                          "#{window_id} #{pane_id} #{window_index} #{pane_index}")
             first = False
-            if rc != 0 or len(out.split()) < 2:
+            if rc != 0 or len(out.split()) < 4:
                 continue
-            wid, pid0 = out.split()[:2]
+            wid, pid0, widx, pidx0 = out.split()[:4]
+            if PER_SESSION:  # ids repeat from server to server; name the workspace
+                wid, pid0 = f"{s['name']}:{widx}", f"{s['name']}:{widx}.{pidx0}"
             pane_ids = [pid0]
             for p in w["panes"][1:]:
                 # Split the newest pane so pane order, and with it the layout cells, match the saved order.
                 rc, out = mux("split-window", "-d", "-t", pane_ids[-1], "-c", p["path"] or ".", "-P", "-F",
-                              "#{pane_id}")
-                if rc == 0 and out.strip():
-                    pane_ids.append(out.strip())
+                              "#{pane_id} #{pane_index}")
+                if rc == 0 and len(out.split()) >= 2:
+                    pane_id, pane_idx = out.split()[:2]
+                    pane_ids.append(f"{s['name']}:{widx}.{pane_idx}" if PER_SESSION else pane_id)
             if len(w["panes"]) > 1:
                 mux("select-layout", "-t", wid, w["layout"])
             if w.get("custom_name"):
@@ -750,11 +824,14 @@ def esc_menu(text):
 
 
 def cmd_menu(mode="switch", client="", current="", window=""):
+    if mode == "move" and PER_SESSION:
+        mux("display-message", "-t", current, "moving a window to another workspace is not available with psmux")
+        return 0
     panes = list_panes() or []
     po = Poller()
     agents = po.agents(panes)
     states = {k: po.mem.get(k, {}).get("state", "idle") for k in agents}
-    cflag = ["-c", client] if client else []
+    cflag = ["-c", client] if client and not PER_SESSION else []
     me = self_cmd()
     # Name the window to move: a command from a menu does not reliably act on the window you were looking at.
     src = f"-s '{window}' " if window else ""
@@ -762,8 +839,8 @@ def cmd_menu(mode="switch", client="", current="", window=""):
     keys = "123456789abcdefghijklmnopqrstuvwxyz"
     order = po.compose(panes, states)
     width = max([len(s["name"]) for _, s in order] + [8])
-    for sid, s in order:
-        here = s["name"] == current
+    for name, s in order:
+        here = name == current
         if mode == "move" and here:
             continue
         top = top_state(s["states"])
@@ -772,10 +849,11 @@ def cmd_menu(mode="switch", client="", current="", window=""):
         if top:
             g, bright, _, word = STATES[top]
             badge = f"#[fg={bright}]{(g + ' ' + word).ljust(13)}#[default]"
-        label = (f"{marker}{esc_menu(s['name'].ljust(width))}  {badge}"
+        label = (f"{marker}{esc_menu(name.ljust(width))}  {badge}"
                  f"#[fg={MUTED}]{len(s['windows'])} win#[default]")
-        go = f"switch-client {' '.join(cflag)} -t '{sid}'"
-        rows.append((label, keys[n], go if mode == "switch" else f"move-window {src}-t '{sid}:' ; {go}"))
+        dest = name if PER_SESSION else s["sid"]
+        go = f"switch-client {' '.join(cflag)} -t '{dest}'"
+        rows.append((label, keys[n], go if mode == "switch" else f"move-window {src}-t '{dest}:' ; {go}"))
         n += 1
     rows.append(None)
     # %1, not %%: tmux substitutes only the first %% in a template.
@@ -784,7 +862,7 @@ def cmd_menu(mode="switch", client="", current="", window=""):
         rows.append((f"#[fg={RED}]✗#[default] Jump to next waiting", "a", f"run-shell '{me} next'"))
     rows.append((f"#[fg={ACCENT}]＋#[default] New workspace", "N",
                  f"command-prompt -p 'new workspace:' \"{fresh}switch-client {' '.join(cflag)} -t '%1'\""))
-    if mode == "switch":
+    if mode == "switch" and not PER_SESSION:
         rows.append(("  Move this window to…", "M", f"run-shell \"{me} menu move '{client}' '{current}' '{window}'\""))
     flat = []
     for r in rows:
@@ -794,41 +872,45 @@ def cmd_menu(mode="switch", client="", current="", window=""):
     return 0
 
 
-def cmd_next():
+def cmd_next(session="", pane=""):
     panes = list_panes() or []
     po = Poller()
     agents = po.agents(panes)
 
     def pick(state):
-        return [p for p in panes if p["pane"] in agents and po.mem.get(p["pane"], {}).get("state") == state]
+        return [p for p in panes if p["key"] in agents and po.mem.get(p["key"], {}).get("state") == state]
     want = pick("waiting") or pick("done")
     if not want:
-        mux("display-message", "no agent needs you")
+        mux("display-message", *(["-t", session] if PER_SESSION and session else []), "no agent needs you")
         return 0
-    rc, out = mux("display-message", "-p", "-t", os.environ.get("TMUX_PANE", ""), "#{pane_id}")
-    ids = [p["pane"] for p in want]
-    here = out.strip()
-    target = want[(ids.index(here) + 1) % len(want)] if here in ids else want[0]
-    mux_batch([["switch-client", "-t", target["sid"]], ["select-window", "-t", target["wid"]],
-               ["select-pane", "-t", target["pane"]]])
+    pane = pane or os.environ.get("TMUX_PANE", "")
+    here = f"{session or os.environ.get('PSMUX_SESSION', '')}|{pane}" if PER_SESSION else pane
+    keys = [p["key"] for p in want]
+    target = want[(keys.index(here) + 1) % len(want)] if here in keys else want[0]
+    if PER_SESSION:  # each command is addressed by workspace name, and goes to that workspace's server
+        mux("switch-client", "-t", target["session"])
+        mux("select-window", "-t", window_target(target))
+        mux("select-pane", "-t", pane_target(target))
+    else:
+        mux_batch([["switch-client", "-t", session_target(target)], ["select-window", "-t", window_target(target)],
+                   ["select-pane", "-t", pane_target(target)]])
     return 0
 
 
-def cmd_workspace(step="1", client=""):
+def cmd_workspace(step="1", client="", current=""):
     """Switch to the next (1) or previous (-1) workspace in the order of the top row, wrapping round."""
-    # The caller passes only the client: a session id is `$N`, which the shell running a binding would expand.
-    rc, out = mux("display-message", "-p", *(["-c", client] if client else []), "#{session_id}")
-    current = out.strip() if rc == 0 else ""
+    # The caller passes the workspace name: a session id is `$N`, which the shell running a binding would expand.
     panes = list_panes() or []
     seen = {}
     for p in panes:
-        seen.setdefault(p["sid"], (p["created"], p["session"]))
-    order = [sid for sid, _ in sorted(seen.items(), key=lambda kv: kv[1])]
+        seen.setdefault(p["session"], (p["created"], session_target(p)))
+    order = sorted(seen.items(), key=lambda kv: (kv[1][0], kv[0]))
     if len(order) < 2:
         return 0
-    i = order.index(current) if current in order else -1
-    target = order[(i + int(step)) % len(order)]
-    mux("switch-client", *(["-c", client] if client else []), "-t", target)
+    names = [name for name, _ in order]
+    i = names.index(current) if current in names else -1
+    target = order[(i + int(step)) % len(order)][1][1]
+    mux("switch-client", *(["-c", client] if client and not PER_SESSION else []), "-t", target)
     return 0
 
 
@@ -837,9 +919,9 @@ def cmd_status():
     po = Poller()
     agents = po.agents(panes)
     for p in panes:
-        rec = agents.get(p["pane"])
+        rec = agents.get(p["key"])
         if rec:
-            print(f"{p['session']}:{p['widx']} {p['pane']} {po.mem.get(p['pane'], {}).get('state', '?'):8} "
+            print(f"{p['session']}:{p['widx']} {p['pane']} {po.mem.get(p['key'], {}).get('state', '?'):8} "
                   f"{rec['session']} {quote(rec.get('argv', []))}")
     return 0
 
@@ -856,13 +938,13 @@ def main(argv):
     if cmd == "menu":
         return cmd_menu(*rest[:4])
     if cmd == "next":
-        return cmd_next()
+        return cmd_next(*rest[:2])
     if cmd == "save":
         return cmd_save()
     if cmd == "restore":
         return cmd_restore()
     if cmd == "workspace":
-        return cmd_workspace(*rest[:2])
+        return cmd_workspace(*rest[:3])
     if cmd == "closed":
         return cmd_closed()
     if cmd == "status":

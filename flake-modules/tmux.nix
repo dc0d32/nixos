@@ -83,6 +83,11 @@ in
         # only leaves insert mode and never cancels (Ctrl-c does). Emacs keys there, so Esc backs out;
         # copy-mode keeps vi keys (mode-keys).
         set -g status-keys emacs
+
+        # Closing the last window of a workspace (session) moves the client to another workspace, the most
+        # recently used one, instead of detaching. The last workspace still exits. Not in the portable block:
+        # psmux runs one server per session and has no such option.
+        set -g detach-on-destroy off
         set -ga terminal-overrides ",*256col*:Tc"
         # kitty's TERM (xterm-kitty) has no "256col" in it, so say truecolor explicitly.
         set -ga terminal-overrides ",xterm-kitty:Tc"

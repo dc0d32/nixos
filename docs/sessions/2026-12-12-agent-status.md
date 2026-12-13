@@ -117,3 +117,43 @@ Copilot CLI 1.0.61 in a throwaway tmux: the trust prompt and the shell-permissio
 - A command run from a menu or `run-shell` does not reliably act on the window you were looking at (moving the
   window once took the only window of another workspace and closed it). `prefix M` and the switcher's "Move this
   window to…" now pass the window id and use `move-window -s <id>`.
+
+## psmux: one server per workspace
+
+psmux runs a separate server for every session. That breaks four assumptions made for tmux, and the script now
+handles them (`PER_SESSION`, on for Windows and forced on tmux with `AGENT_STATUS_PERSESSION=1` for testing):
+
+- Session ids (`$0`) and pane ids (`%0`) repeat from server to server. Everything is keyed by workspace name
+  (pane key `name|%N`; the hook gets the name from `PSMUX_SESSION`, which psmux exports into every pane), and
+  commands on a pane or window use `name:window.pane` targets built from a fresh listing, never a bare `%N`/`@N`.
+- `list-panes -a` and `set -g` reach one server only. Panes are listed per workspace (`list-sessions`, then
+  `list-panes -s -t name`), and the window formats, summary and status rows are set on each workspace's own server
+  with `set-option -g -t name ...`, one invocation per command (window ids differ per server, so each server gets a
+  window format built from its own windows).
+- Every server runs the config's `run-shell -b ... daemon` line. `#{socket_path}` is the same for all servers of a
+  namespace, so one lock serves them; a second daemon exits at once, unless the holder has lost its multiplexer
+  (flag `ok: false`), in which case it takes over.
+- `switch-client` has no `-c` in psmux and `display-menu` runs from the key binding's own client, so `-c` is not
+  passed. The window-move entries are not offered (no cross-server window move); `prefix M` says so.
+
+Tested with a stand-in `psmux` (a script routing every command to a per-workspace tmux server by its `-t` target,
+refusing bare `%N`/`@N`/`$N` targets and `list-panes -a`): three workspaces whose windows all had id `@0`, pane
+`%0` and session `$0`, an agent in each; each server showed only its own window's marker, the summary and both
+status rows were on every server, one daemon ran when two were started, closing a workspace updated the others
+and dropped back to one row at one workspace, the switcher menu, `next` and `prefix (` / `)` issued the right
+named commands, and after killing every server the three workspaces, their layouts, folders and resumed agents
+came back. It found one real bug (the snapshot keyed workspaces by `$N`, so identical ids merged them). tmux mode
+was re-run after the changes (bar, `(`, `)`, `a`, switcher, crash restore).
+
+Not tested against real psmux: whether its `set-option -g -t name window-status-format` really lands in that server's
+window options as its docs describe, `switch-client` across servers, the `session-closed` hook (so closing the
+last workspace may not mark the snapshot clean there), and the config's `new-session` chaining for `prefix N`.
+
+## Mouse
+
+In a custom `status-format` line only `#[range=...]` markers are clickable (tmux's own default line carries them,
+which is why the normal bar is clickable and the two-row bar was not). Row 0 now wraps each workspace chip in
+`range=session|<session id>` and row 1 wraps each window tab in `range=window|#{window_index}`; the default
+`MouseDown1Status` binding then switches there. Tested with synthetic SGR mouse clicks on a throwaway tmux: each
+chip and each window tab switched correctly. On psmux the window tabs are clickable the same way; the workspace chips
+are not (the session id repeats from server to server, so no session range is written there).
