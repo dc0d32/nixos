@@ -14,6 +14,7 @@
 #   - nix-settings  user-profile GC policy (mirrors NixOS-side
 #                   nix-settings; see flake-modules/nix-settings-hm.nix)
 #   - tmux          terminal multiplexer
+#   - agent-status  workspaces + Copilot agent state in tmux/psmux (needs tmux)
 #   - vim           base editor + source of EDITOR/VISUAL (replaced
 #                   neovim 2026-05-02; the neovim module was removed
 #                   entirely 2026-06-25)
@@ -35,6 +36,7 @@
 { config, ... }:
 {
   flake.lib.bundles.homeManager.base = with config.flake.modules.homeManager; [
+    agent-status
     btop
     direnv
     discovery

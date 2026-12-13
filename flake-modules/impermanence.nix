@@ -188,6 +188,8 @@
             ".local/share/atuin"
             ".local/state/nix"
             ".local/state/home-manager"
+            ".local/state/agent-status"
+            ".copilot"
             ".ssh"
             ".gnupg"
             ".mozilla"

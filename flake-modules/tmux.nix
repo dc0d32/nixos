@@ -58,8 +58,8 @@ let
     setw -g window-status-separator " "
     setw -g window-status-format "#[fg=colour245,bg=colour235] #I:#W "
     setw -g window-status-current-format "#[fg=colour39,bg=colour235]#[fg=colour232,bg=colour39,bold] #I:#W #[fg=colour39,bg=colour235]#[default]"
-    # Right: dir slug · machine · short date + time (minute in accent).
-    set -g status-right "#[fg=colour245] #{b:pane_current_path}  #[fg=colour109,bold] #H  #[fg=colour250] %a %d %b #[fg=colour39,bold]%H:%M "
+    # Right: agent summary (flake-modules/agent-status.nix; empty without agents) · dir slug · machine · short date + time (minute in accent).
+    set -g status-right "#{@agent_summary}#[fg=colour245] #{b:pane_current_path}  #[fg=colour109,bold] #H  #[fg=colour250] %a %d %b #[fg=colour39,bold]%H:%M "
     set -g status-right-length 70
     set -g pane-border-style "fg=colour238"
     set -g pane-active-border-style "fg=colour39"
