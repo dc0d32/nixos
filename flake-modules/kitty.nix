@@ -26,6 +26,7 @@ let
   # kitty/options/definition.py), written out so Windows Terminal, which has no such defaults, can copy them.
   look = {
     padding = 8;
+    fontSize = 14;
     # Frosted glass, 85%: macOS kitty does it itself (below); on Linux niri applies it to kitty's window
     # (flake-modules/niri/window-rules.nix) so kitty stays opaque there; Windows Terminal reads it too.
     opacityPercent = 85;
@@ -71,7 +72,8 @@ in
           # The "... Nerd Font Mono" family, not the bare family: the non-Mono patched family keeps the Nerd
           # glyphs at their original (often 1.5-2x) advance width, which overlaps adjacent cells.
           name = "FantasqueSansM Nerd Font Mono";
-          size = 12;
+          # Shared with the Windows Terminal profile through kittyLook.
+          size = look.fontSize;
         };
         settings = {
           window_padding_width = look.padding;

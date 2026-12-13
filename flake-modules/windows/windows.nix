@@ -388,9 +388,8 @@ let
               # shapes text and draws colour glyphs, so emoji, Indic, Thai and
               # CJK render properly through these.
               face = "FantasqueSansM Terminal Nerd Font Mono, Segoe UI Emoji, Nirmala UI, Leelawadee UI, Yu Gothic, Microsoft YaHei, Microsoft JhengHei, Malgun Gothic, Segoe UI Symbol";
-              # Retain the established Windows size; DirectWrite's metrics
-              # make 13 the closest visual match to kitty's 12pt on Linux and macOS.
-              size = 13;
+              # Same size as kitty on Linux and macOS (kittyLook.fontSize).
+              size = look.fontSize;
               weight = "normal";
             };
             historySize = 32767;

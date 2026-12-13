@@ -77,3 +77,7 @@ the MSYS2 set unpinned) and shelved.
   Menlo" (checked with `kitty +runpy` and `get_font_files`; the same file renamed with the flag set resolved). Fix: the overlay now sets `post.isFixedPitch = 1` on all eight generated TTFs (Linux/macOS names and the Windows
   "Terminal" copy) with fontTools after the FontForge step; the rebuilt files were checked. Linux and Windows are unaffected apart from the rebuilt font. Needs `nh home switch -c 'p@pb-mb'`, then restart kitty.
   Version note: the flake's nixpkgs pin (nixos-26.05) provides kitty 0.49.1 on every host, Mac included.
+
+  Follow-up (macOS): after the switch kitty still fell back to Menlo although the files had `isFixedPitch=1`. Core Text kept its cached record of the old files: home-manager copies fonts with a 1969 mtime, so a same-path font with new contents looks unchanged. `touch`ing the four FantasqueSansM files made it re-read them (`all_fonts_map` then listed the family). Only needed once, when a font changes in place.
+
+  Font size: 14 on every platform, one value (`kittyLook.fontSize`) read by kitty and the Windows Terminal profile (previously 12 on Linux/macOS and 13 on Windows).
