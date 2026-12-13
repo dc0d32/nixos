@@ -47,6 +47,9 @@ let
     bind w run-shell '${cmd} menu switch "#{client_name}" "#{session_name}"'
     bind M run-shell '${cmd} menu move "#{client_name}" "#{session_name}"'
     bind a run-shell '${cmd} next'
+    # Previous / next workspace in the order of the top row (tmux's own ( and ) go by name instead).
+    bind ( run-shell '${cmd} workspace -1 "#{client_name}"'
+    bind ) run-shell '${cmd} workspace 1 "#{client_name}"'
     bind N command-prompt -p "new workspace:" "new-session -d -s '%%' ; switch-client -t '%%'"
     bind C-s run-shell '${cmd} save'
     bind C-r run-shell '${cmd} restore'

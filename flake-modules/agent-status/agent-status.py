@@ -14,7 +14,7 @@ One file, one behaviour on every platform. It does four jobs:
                   decides waiting / working / background-wait / done / idle, and
                   writes the workspace row, the window markers and the summary into
                   the multiplexer's options. Also snapshots the layout.
-  menu / next     Workspace switcher popup and "jump to the next agent that needs me".
+  menu / next     Workspace switcher popup, previous/next workspace, and "jump to the next agent that needs me".
   save / restore  Layout snapshot, and restore after a crash or reboot (not after you closed things), resuming Copilot
                   sessions with their original command line plus --resume=<id>.
 
@@ -811,6 +811,24 @@ def cmd_next():
     return 0
 
 
+def cmd_workspace(step="1", client=""):
+    """Switch to the next (1) or previous (-1) workspace in the order of the top row, wrapping round."""
+    # The caller passes only the client: a session id is `$N`, which the shell running a binding would expand.
+    rc, out = mux("display-message", "-p", *(["-c", client] if client else []), "#{session_id}")
+    current = out.strip() if rc == 0 else ""
+    panes = list_panes() or []
+    seen = {}
+    for p in panes:
+        seen.setdefault(p["sid"], (p["created"], p["session"]))
+    order = [sid for sid, _ in sorted(seen.items(), key=lambda kv: kv[1])]
+    if len(order) < 2:
+        return 0
+    i = order.index(current) if current in order else -1
+    target = order[(i + int(step)) % len(order)]
+    mux("switch-client", *(["-c", client] if client else []), "-t", target)
+    return 0
+
+
 def cmd_status():
     panes = list_panes() or []
     po = Poller()
@@ -840,6 +858,8 @@ def main(argv):
         return cmd_save()
     if cmd == "restore":
         return cmd_restore()
+    if cmd == "workspace":
+        return cmd_workspace(*rest[:2])
     if cmd == "closed":
         return cmd_closed()
     if cmd == "status":

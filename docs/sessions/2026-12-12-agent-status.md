@@ -41,7 +41,9 @@ Copilot CLI 1.0.61 in a throwaway tmux: the trust prompt and the shell-permissio
   "you are here" rule). Waiting is a red pill, loud. Working amber `●`, background wait purple `◐`, done green
   `✓`, idle grey `○`, shown on the chips and window tabs.
 - **Keys**: `prefix w` workspace switcher (a `display-menu` styled like the bar), `prefix a` jump to the next
-  waiting (else done) agent, `prefix N` new workspace, `prefix M` move this window to another workspace,
+  waiting (else done) agent, `prefix (` / `prefix )` previous / next workspace in the top row's order (tmux's own
+  versions go by name, not creation order; the binding passes only the client because a `$N` session id would be
+  expanded by the shell running it), `prefix N` new workspace, `prefix M` move this window to another workspace,
   `prefix Ctrl-s` / `Ctrl-r` save / restore.
 - **Restore**: only after the multiplexer died, never after you closed things on purpose.
   - The daemon keeps the snapshot equal to what is open now: any change (workspace, window, pane, layout, folder,

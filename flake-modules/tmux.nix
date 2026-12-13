@@ -79,6 +79,10 @@ in
       historyLimit = 100000;
       extraConfig = ''
         set -g renumber-windows on
+        # keyMode = "vi" above also makes the command prompt (rename, new workspace, `:`) vi-style, where Esc
+        # only leaves insert mode and never cancels (Ctrl-c does). Emacs keys there, so Esc backs out;
+        # copy-mode keeps vi keys (mode-keys).
+        set -g status-keys emacs
         set -ga terminal-overrides ",*256col*:Tc"
         # kitty's TERM (xterm-kitty) has no "256col" in it, so say truecolor explicitly.
         set -ga terminal-overrides ",xterm-kitty:Tc"
