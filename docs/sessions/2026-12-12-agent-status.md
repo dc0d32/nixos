@@ -112,3 +112,8 @@ Copilot CLI 1.0.61 in a throwaway tmux: the trust prompt and the shell-permissio
 - A shutdown that hangs up every pane before the server stops could be taken for "closed on purpose" and skip one
   restore (see Restore); `prefix Ctrl-r` restores the last snapshot by hand.
 - On Windows a launched command line is the process command line only (no typed-line capture).
+- tmux substitutes only the first `%%` in a `command-prompt` template, so "new workspace" first created the session
+  and then failed with `can't find ...: %%`. The templates use `%1` for every occurrence.
+- A command run from a menu or `run-shell` does not reliably act on the window you were looking at (moving the
+  window once took the only window of another workspace and closed it). `prefix M` and the switcher's "Move this
+  window to…" now pass the window id and use `move-window -s <id>`.

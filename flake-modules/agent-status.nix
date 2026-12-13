@@ -44,13 +44,14 @@ let
     set -gq menu-selected-style "bg=colour39,fg=colour232,bold"
     set -gq menu-border-style "fg=colour39"
     set -gq menu-border-lines rounded
-    bind w run-shell '${cmd} menu switch "#{client_name}" "#{session_name}"'
-    bind M run-shell '${cmd} menu move "#{client_name}" "#{session_name}"'
+    bind w run-shell '${cmd} menu switch "#{client_name}" "#{session_name}" "#{window_id}"'
+    bind M run-shell '${cmd} menu move "#{client_name}" "#{session_name}" "#{window_id}"'
     bind a run-shell '${cmd} next'
     # Previous / next workspace in the order of the top row (tmux's own ( and ) go by name instead).
     bind ( run-shell '${cmd} workspace -1 "#{client_name}"'
     bind ) run-shell '${cmd} workspace 1 "#{client_name}"'
-    bind N command-prompt -p "new workspace:" "new-session -d -s '%%' ; switch-client -t '%%'"
+    # %1, not %%: tmux substitutes only the first %% in a template.
+    bind N command-prompt -p "new workspace:" "new-session -d -s '%1' ; switch-client -t '%1'"
     bind C-s run-shell '${cmd} save'
     bind C-r run-shell '${cmd} restore'
     run-shell -b '${cmd} daemon'

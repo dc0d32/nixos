@@ -749,13 +749,15 @@ def esc_menu(text):
     return text.replace("#", "##").replace(";", " ")
 
 
-def cmd_menu(mode="switch", client="", current=""):
+def cmd_menu(mode="switch", client="", current="", window=""):
     panes = list_panes() or []
     po = Poller()
     agents = po.agents(panes)
     states = {k: po.mem.get(k, {}).get("state", "idle") for k in agents}
     cflag = ["-c", client] if client else []
     me = self_cmd()
+    # Name the window to move: a command from a menu does not reliably act on the window you were looking at.
+    src = f"-s '{window}' " if window else ""
     rows, n = [], 0
     keys = "123456789abcdefghijklmnopqrstuvwxyz"
     order = po.compose(panes, states)
@@ -773,16 +775,17 @@ def cmd_menu(mode="switch", client="", current=""):
         label = (f"{marker}{esc_menu(s['name'].ljust(width))}  {badge}"
                  f"#[fg={MUTED}]{len(s['windows'])} win#[default]")
         go = f"switch-client {' '.join(cflag)} -t '{sid}'"
-        rows.append((label, keys[n], go if mode == "switch" else f"move-window -t '{sid}:' ; {go}"))
+        rows.append((label, keys[n], go if mode == "switch" else f"move-window {src}-t '{sid}:' ; {go}"))
         n += 1
     rows.append(None)
-    fresh = "new-session -d -s '%%' ; " + ("move-window -t '%%:' ; " if mode == "move" else "")
+    # %1, not %%: tmux substitutes only the first %% in a template.
+    fresh = "new-session -d -s '%1' ; " + (f"move-window {src}-t '%1:' ; " if mode == "move" else "")
     if mode == "switch":
         rows.append((f"#[fg={RED}]✗#[default] Jump to next waiting", "a", f"run-shell '{me} next'"))
     rows.append((f"#[fg={ACCENT}]＋#[default] New workspace", "N",
-                 f"command-prompt -p 'new workspace:' \"{fresh}switch-client {' '.join(cflag)} -t '%%'\""))
+                 f"command-prompt -p 'new workspace:' \"{fresh}switch-client {' '.join(cflag)} -t '%1'\""))
     if mode == "switch":
-        rows.append(("  Move this window to…", "M", f"run-shell \"{me} menu move '{client}' '{current}'\""))
+        rows.append(("  Move this window to…", "M", f"run-shell \"{me} menu move '{client}' '{current}' '{window}'\""))
     flat = []
     for r in rows:
         flat += list(r) if r else ["", "", ""]
@@ -851,7 +854,7 @@ def main(argv):
     if cmd == "daemon":
         return cmd_daemon()
     if cmd == "menu":
-        return cmd_menu(*rest[:3])
+        return cmd_menu(*rest[:4])
     if cmd == "next":
         return cmd_next()
     if cmd == "save":
