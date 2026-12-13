@@ -328,6 +328,39 @@ def window_target(p):
     return f"{p['session']}:{p['widx']}" if PER_SESSION else p["wid"]
 
 
+def script_version():
+    """Identity of this script's code, so a daemon from an older version can be replaced."""
+    try:
+        return hashlib.sha1(Path(__file__).read_bytes()).hexdigest()[:10]
+    except OSError:
+        return ""
+
+
+def config_files():
+    """The multiplexer config files the user edits: what the server loaded, else the usual place."""
+    if os.environ.get("AGENT_STATUS_CONF"):
+        return [f for f in os.environ["AGENT_STATUS_CONF"].split(os.pathsep) if f]
+    rc, out = mux("display-message", "-p", "#{config_files}")
+    files = [f for f in out.strip().split(",") if f] if rc == 0 else []
+    if files:
+        return files
+    home = Path.home()
+    candidates = [home / ".psmux.conf"] if IS_WIN else [home / ".config" / "tmux" / "tmux.conf", home / ".tmux.conf"]
+    return [str(c) for c in candidates if c.exists()][:1]
+
+
+def config_signature(files):
+    """Changes when a config file is edited or, for a Nix symlink, re-pointed at a new store path."""
+    sig = []
+    for f in files:
+        try:
+            st = os.stat(f)
+            sig.append((os.path.realpath(f), st.st_mtime_ns, st.st_size))
+        except OSError:
+            sig.append((f, 0, 0))
+    return sig
+
+
 class Poller:
     def __init__(self):
         self.srv = server_id()
@@ -337,6 +370,8 @@ class Poller:
         self.pending_n = 0
         self.hold_until = self.last_write = 0.0
         self.last_apply = 0.0
+        self.conf_files = None
+        self.conf_sig = self.conf_pending = None
 
     def agents(self, panes):
         live = {p["key"] for p in panes}
@@ -570,6 +605,39 @@ class Poller:
                 self.write_snapshot(snap)
                 self.last_snapshot, self.pending = body, None
 
+    def watch_config(self):
+        """Reload the multiplexer config when it changes on disk (it is only read at server start otherwise).
+
+        The new signature must be seen on two polls in a row, so a file that is still being copied is not
+        sourced half-written.
+        """
+        if self.conf_files is None:
+            self.conf_files = config_files()
+            self.conf_sig = config_signature(self.conf_files)
+            return
+        sig = config_signature(self.conf_files)
+        if sig == self.conf_sig:
+            self.conf_pending = None
+        elif sig != self.conf_pending:
+            self.conf_pending = sig
+        else:
+            self.conf_sig, self.conf_pending = sig, None
+            self.reload_config()
+
+    def reload_config(self):
+        if PER_SESSION:  # every workspace is a server of its own
+            rc, names = mux("list-sessions", "-F", "#{session_name}")
+            targets = [["-t", n] for n in names.splitlines() if n] if rc == 0 else []
+        else:
+            targets = [[]]
+        for target in targets:
+            for f in self.conf_files:
+                mux("source-file", *target, f)
+        self.applied = {}  # the config puts its own bar back; ours is re-applied on the next poll
+        self.last_apply = time.time()
+        mux("display-message", *(["-t", names.splitlines()[0]] if PER_SESSION and targets else []),
+            "config reloaded")
+
     def tick(self, first=False):
         panes = list_panes()
         if panes is None:
@@ -586,6 +654,7 @@ class Poller:
         self.apply(self.compose(panes, states), states)
         self.notify(notes)
         self.track(panes, agents)
+        self.watch_config()
         return True
 
 
@@ -597,10 +666,13 @@ def server_pid():
 def cmd_daemon():
     lock = state_dir() / f"daemon_{server_id()}.json"
     me = psutil.Process()
+    version = script_version()
     for _ in range(4):
         cur = read_json(lock)
         if not (cur and cur.get("pid") != me.pid and alive(cur["pid"], cur["created"])):
             break
+        if cur.get("ver") != version:
+            break  # a daemon from older code (the config was reloaded after an upgrade): replace it
         if PER_SESSION:
             # Every workspace's server runs the config's daemon line, but one daemon serves them all.
             if cur.get("ok", True):
@@ -615,7 +687,7 @@ def cmd_daemon():
     spid = "" if PER_SESSION else server_pid()
 
     def stamp(ok=True):
-        write_json(lock, {"pid": me.pid, "created": me.create_time(), "spid": spid, "ok": ok})
+        write_json(lock, {"pid": me.pid, "created": me.create_time(), "spid": spid, "ok": ok, "ver": version})
     stamp()
     poller, first, misses = Poller(), True, 0
     while True:

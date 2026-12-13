@@ -68,7 +68,20 @@ in
 {
   flake.lib.tmuxPortableConfig = tmuxPortableConfig;
 
-  flake.modules.homeManager.tmux = {
+  flake.modules.homeManager.tmux = { config, lib, pkgs, ... }: {
+    # tmux reads its config only when the server starts, so `home-manager switch` alone never reaches a
+    # running tmux. Re-source it into every running server of this user right after the files are written.
+    # A server from an older tmux than this package refuses (protocol mismatch) and is simply skipped. After
+    # that, the agent-status daemon reloads on later config changes by itself (psmux included).
+    home.activation.reloadTmux = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      sockets="''${TMUX_TMPDIR:-/tmp}/tmux-$(${pkgs.coreutils}/bin/id -u)"
+      for socket in "$sockets"/*; do
+        [ -S "$socket" ] || continue
+        $DRY_RUN_CMD ${config.programs.tmux.package}/bin/tmux -S "$socket" \
+          source-file ${config.xdg.configHome}/tmux/tmux.conf >/dev/null 2>&1 || true
+      done
+    '';
+
     programs.tmux = {
       enable = true;
       terminal = "tmux-256color";
@@ -88,6 +101,10 @@ in
         # recently used one, instead of detaching. The last workspace still exits. Not in the portable block:
         # psmux runs one server per session and has no such option.
         set -g detach-on-destroy off
+        # Reset first: this file is re-sourced into a running server, and -a/-as would otherwise add the same
+        # entries again on every reload.
+        set -su terminal-overrides
+        set -su terminal-features
         set -ga terminal-overrides ",*256col*:Tc"
         # kitty's TERM (xterm-kitty) has no "256col" in it, so say truecolor explicitly.
         set -ga terminal-overrides ",xterm-kitty:Tc"

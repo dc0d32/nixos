@@ -157,3 +157,26 @@ which is why the normal bar is clickable and the two-row bar was not). Row 0 now
 `MouseDown1Status` binding then switches there. Tested with synthetic SGR mouse clicks on a throwaway tmux: each
 chip and each window tab switched correctly. On psmux the window tabs are clickable the same way; the workspace chips
 are not (the session id repeats from server to server, so no session range is written there).
+
+## Config reload
+
+tmux (and psmux) read their config only when a server starts, so `home-manager switch` / `hm_win` never reached a
+running multiplexer; `prefix r` was the only way. Two layers now:
+
+- `home.activation.reloadTmux` (tmux.nix, Linux/macOS): right after home-manager writes the files, `source-file`
+  the config into every running tmux server of the user (sockets under `$TMUX_TMPDIR` or `/tmp/tmux-<uid>`); a
+  server from an older tmux than the package refuses and is skipped. This is also what upgrades a running
+  daemon that predates the watcher.
+- The daemon watches the config files (`#{config_files}`, else `~/.config/tmux/tmux.conf` / `~/.tmux.conf`, or
+  `~/.psmux.conf` on Windows; override with `AGENT_STATUS_CONF`): path (Nix re-points the symlink), mtime and size.
+  A change seen on two polls in a row (so a half-copied file is not sourced) is sourced; on psmux that is done for
+  each workspace's server. The bar it owns is re-applied on the next poll.
+- A daemon records the hash of its own script; a daemon started from different code (the reloaded config points at
+  the new store path) takes over from the old one, which exits when it sees the lock change.
+- The Linux/macOS config is now safe to re-source: `terminal-overrides` and `terminal-features` are reset before
+  being appended to. Three reloads of the generated config left option, binding and hook counts unchanged.
+
+Tested on throwaway servers: edits to the loaded config were picked up within seconds and the two-row bar
+survived the reload; the activation snippet (extracted from the built `activate`) reloaded a server; two starts of
+one daemon version kept one process, and a start of a changed version replaced the old one.
+Not tested: psmux (`source-file -t <workspace>` is assumed to target that workspace's server).
