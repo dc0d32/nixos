@@ -68,3 +68,12 @@ the MSYS2 set unpinned) and shelved.
 
 - Mouse (owner, 18:03): `set -g mouse on` in psmux.conf again, matching Linux tmux. It had been off since psmux 3.3.8 forwarded mouse reports as literal keystrokes after window switches (issues #597/#604);
   3.4.0 lists mouse fixes but this is NOT retested. If `<35;col;rowM` appears at the prompt after btop and a window switch, set it back to `off` (comment in windows.nix).
+
+- Transparency (owner, 18:07): kitty had none on macOS. `kitty.nix` now sets `background_opacity 0.85` and `background_blur 20` on macOS only, from `flake.lib.kittyLook.opacityPercent` (85), which Windows Terminal reads too
+  (its generated profile is unchanged). On Linux kitty stays opaque on purpose: niri applies 85% opacity with blur to the `kitty` app-id (window-rules.nix), and setting it in kitty as well would stack the two.
+
+- Font (owner, 18:08: kitty on the Mac was not Fantasque). Cause: `overlays/fantasque-terminal.nix` regenerates the face with FontForge, which writes `post.isFixedPitch = 0` because the filled two-cell glyphs make
+  the advances unequal. macOS Core Text then does not call the font monospaced, and kitty only offers monospaced families on macOS, so `font_family FantasqueSansM Nerd Font Mono` logged "was not found, falling back to
+  Menlo" (checked with `kitty +runpy` and `get_font_files`; the same file renamed with the flag set resolved). Fix: the overlay now sets `post.isFixedPitch = 1` on all eight generated TTFs (Linux/macOS names and the Windows
+  "Terminal" copy) with fontTools after the FontForge step; the rebuilt files were checked. Linux and Windows are unaffected apart from the rebuilt font. Needs `nh home switch -c 'p@pb-mb'`, then restart kitty.
+  Version note: the flake's nixpkgs pin (nixos-26.05) provides kitty 0.49.1 on every host, Mac included.

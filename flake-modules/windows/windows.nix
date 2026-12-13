@@ -397,11 +397,11 @@ let
             intenseTextStyle = "bold";
             # Match niri's kitty rule: 85% opacity with blur in both
             # focus states for the same macOS-style frosted-glass effect.
-            opacity = 85;
+            opacity = look.opacityPercent;
             padding = toString look.padding;
             scrollbarState = "hidden";
             unfocusedAppearance = {
-              opacity = 85;
+              opacity = look.opacityPercent;
               useAcrylic = true;
             };
             useAcrylic = true;

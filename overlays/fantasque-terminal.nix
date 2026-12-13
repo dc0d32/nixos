@@ -20,6 +20,7 @@ let
   caskaydia = prev.nerd-fonts.caskaydia-mono;
   cozette = prev.cozette;
   noto = "${prev.noto-fonts}/share/fonts/noto";
+  pyFonttools = prev.python3.withPackages (ps: [ ps.fonttools ]);
 in
 {
   fantasque-terminal = prev.stdenvNoCC.mkDerivation {
@@ -198,6 +199,19 @@ in
                 ${noto}/NotoSansMath-Regular.otf \
                 ${noto}/NotoMusic-Regular.otf \
                 > "$log" 2>&1 || { cat "$log" >&2; exit 1; }
+
+              # FontForge writes post.isFixedPitch = 0 because the fill adds two-cell glyphs, so every advance
+              # is no longer equal. macOS Core Text then does not call the font monospaced and kitty, which only
+              # offers monospaced families on macOS, silently falls back to Menlo ("font was not found"). The font
+              # IS a terminal face (Panose proportion 9, one-cell grid), so say so in both generated copies.
+              ${pyFonttools}/bin/python3 -c '
+      from fontTools.ttLib import TTFont
+      import sys
+      for path in sys.argv[1:]:
+          font = TTFont(path)
+          font["post"].isFixedPitch = 1
+          font.save(path)
+      ' "$outDir/FantasqueSansMNerdFontMono-$style.ttf" "$windowsDir/FantasqueSansMTerminalNerdFontMono-$style.ttf"
 
               # FontForge narrates every glyph it converts while pasting between
               # fonts. Drop only those known-benign messages (a failure above

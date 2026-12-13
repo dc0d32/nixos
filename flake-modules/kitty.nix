@@ -26,6 +26,9 @@ let
   # kitty/options/definition.py), written out so Windows Terminal, which has no such defaults, can copy them.
   look = {
     padding = 8;
+    # Frosted glass, 85%: macOS kitty does it itself (below); on Linux niri applies it to kitty's window
+    # (flake-modules/niri/window-rules.nix) so kitty stays opaque there; Windows Terminal reads it too.
+    opacityPercent = 85;
     colors = {
       background = "#000000";
       foreground = "#dddddd";
@@ -89,6 +92,8 @@ in
           # characters (accents, symbols).
           macos_option_as_alt = "left";
           macos_quit_when_last_window_closed = "yes";
+          background_opacity = look.opacityPercent / 100.0;
+          background_blur = 20;
         };
         keybindings = {
           "page_up" = "scroll_page_up";
