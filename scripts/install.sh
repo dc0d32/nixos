@@ -101,6 +101,22 @@ fi
 echo "    disk: ${DISK}"
 echo
 
+# The pre-wipe destroys the disk BEFORE anything has been built, so a wrong IP or a host that fails to build would already have
+# cost the target its data. Show what is about to be erased and make the operator say so, unless INSTALL_YES=1 (unattended use).
+echo "==> ABOUT TO ERASE ${DISK} on root@${TARGET}. What the target says it is:"
+ssh "root@${TARGET}" "hostname; lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINTS '${DISK}' 2>/dev/null || lsblk '${DISK}'" || {
+    echo "error: cannot inspect root@${TARGET}; not erasing anything." >&2
+    exit 1
+}
+if [[ "${INSTALL_YES:-}" != "1" ]]; then
+    read -r -p "Type the target IP (${TARGET}) to erase ${DISK} and install ${HOSTNAME}: " CONFIRM
+    if [[ "$CONFIRM" != "$TARGET" ]]; then
+        echo "aborted; nothing was changed." >&2
+        exit 1
+    fi
+fi
+echo
+
 echo "==> pre-wipe: clearing on-disk signatures + dropping kernel cache for ${DISK} on root@${TARGET}"
 ssh "root@${TARGET}" "set -eux
     wipefs -af '${DISK}'

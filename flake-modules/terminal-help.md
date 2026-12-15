@@ -90,7 +90,20 @@ Inside tmux press **Ctrl-B** then:
 | `h` `j` `k` `l` | Move between panes (vim style) |
 | `H` `J` `K` `L` | Resize the pane (hold and repeat) |
 | `d` | Detach (leave it running, re-attach later with `tmux a`) |
-| `r` | Reload the config after editing it |
+| `r` | Reload the config after editing it (this also happens by itself when the config changes) |
+
+**Workspaces and AI agents.** A *workspace* is a tmux session you name yourself (one per project); its windows are full-screen.
+With two or more workspaces a second status row appears on top. A coloured marker on a workspace or window shows its Copilot agent:
+`✗` (red) waiting for you, `●` working, `◐` waiting on background tasks, `✓` finished and not looked at yet, `○` idle.
+
+| Key (after Ctrl-B) | What it does |
+| --- | --- |
+| `w` | Workspace switcher (also: click a workspace or window in the status bar) |
+| `a` | Jump to the next agent that is waiting for you (else the next finished one) |
+| `(` / `)` | Previous / next workspace |
+| `N` | New workspace (asks for a name) |
+| `M` | Move this window to another workspace (tmux only) |
+| `Ctrl-s` / `Ctrl-r` | Save / restore the layout by hand (it is saved automatically, and comes back after a crash or reboot, with Copilot sessions resumed) |
 
 The status bar shows, left to right: the **session**, your **windows**
 (the current one is the bright rounded pill), then the working

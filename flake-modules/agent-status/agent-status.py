@@ -48,18 +48,28 @@ POLL_SECONDS = float(os.environ.get("AGENT_STATUS_POLL", "1.0"))
 SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "nu", "pwsh", "powershell", "cmd", "xonsh"}
 
 # ---------------------------------------------------------------- screen rules
-_BLOCKER_FWD = r"""(?imx)^[\x20\t│║|]*(?:[^│║|·•,\r\n]+[·•,|][\x20\t]*)*
- \be\r?\n?n\r?\n?t\r?\n?e\r?\n?r (?:[\x20\t]+|[\x20\t]*\r?\n[\x20\t]*)(?:(?:to[\x20\t]+)?s\r?\n?e\r?\n?l\r?\n?e\r?\n?c\r?\n?t|to[\x20\t]+(?:confirm|submit)|accept)\b
- [\x20\t]*(?:[·•,|][^│║|·•,\r\n]+)*[\x20\t]*
- (?:[·•,|][\x20\t]*|[\x20\t]+|[\x20\t│║|·•,]*\r?\n[\x20\t│║|·•,]*(?:[^│║|·•,\r\n]+[·•,|][\x20\t]*)*)
- \be\r?\n?s\r?\n?c (?:[\x20\t]+|[\x20\t]*\r?\n[\x20\t]*)(?:to[\x20\t]+)?c\r?\n?a\r?\n?n\r?\n?c\r?\n?e\r?\n?l\b
- [\x20\t]*(?:[·•,│║|]|$)"""
-_BLOCKER_REV = r"""(?imx)^[\x20\t│║|]*(?:[^│║|·•,\r\n]+[·•,|][\x20\t]*)*
- \be\r?\n?s\r?\n?c (?:[\x20\t]+|[\x20\t]*\r?\n[\x20\t]*)(?:to[\x20\t]+)?c\r?\n?a\r?\n?n\r?\n?c\r?\n?e\r?\n?l\b
- [\x20\t]*(?:[·•,|][^│║|·•,\r\n]+)*[\x20\t]*
- (?:[·•,|][\x20\t]*|[\x20\t]+|[\x20\t│║|·•,]*\r?\n[\x20\t│║|·•,]*(?:[^│║|·•,\r\n]+[·•,|][\x20\t]*)*)
- \be\r?\n?n\r?\n?t\r?\n?e\r?\n?r (?:[\x20\t]+|[\x20\t]*\r?\n[\x20\t]*)(?:(?:to[\x20\t]+)?s\r?\n?e\r?\n?l\r?\n?e\r?\n?c\r?\n?t|to[\x20\t]+(?:confirm|submit)|accept)\b
- [\x20\t]*(?:[·•,│║|]|$)"""
+# Herdr's Copilot rule for a prompt that waits on you: a footer holding both "enter to select" (or "to confirm", "to submit",
+# "accept") and "esc to cancel", in either order, separated by `·` `•` `,` `|`, possibly wrapped onto the next row. Herdr runs it
+# with a Rust regex engine (no backtracking); Python's `re` backtracks, so the segments are written to be unambiguous: a segment
+# starts with a non-space (otherwise the spaces after the previous delimiter could belong to either) and is delimited by exactly
+# one of the delimiter characters. Without that, a line such as `[1, 2, 3, ... 28 items]` took minutes. `classify` also only
+# looks at the last lines and caps their length.
+_SEG = r"[^│║|·•,\s][^│║|·•,\r\n]*"
+_ENTER = (r"\be\r?\n?n\r?\n?t\r?\n?e\r?\n?r (?:[\x20\t]+|[\x20\t]*\r?\n[\x20\t]*)"
+          r"(?:(?:to[\x20\t]+)?s\r?\n?e\r?\n?l\r?\n?e\r?\n?c\r?\n?t|to[\x20\t]+(?:confirm|submit)|accept)\b")
+_ESC = (r"\be\r?\n?s\r?\n?c (?:[\x20\t]+|[\x20\t]*\r?\n[\x20\t]*)(?:to[\x20\t]+)?"
+        r"c\r?\n?a\r?\n?n\r?\n?c\r?\n?e\r?\n?l\b")
+
+
+def _blocker(first, second):
+    return (r"(?imx)^[\x20\t│║|]*(?:" + _SEG + r"[·•,|][\x20\t]*)*" + first +
+            r"[\x20\t]*(?:[·•,|]" + _SEG + r")*[\x20\t]*"
+            r"(?:[·•,|][\x20\t]*|[\x20\t]+|[\x20\t│║|·•,]*\r?\n[\x20\t│║|·•,]*(?:" + _SEG + r"[·•,|][\x20\t]*)*)" +
+            second + r"[\x20\t]*(?:[·•,│║|]|$)")
+
+
+_BLOCKER_FWD = _blocker(_ENTER, _ESC)
+_BLOCKER_REV = _blocker(_ESC, _ENTER)
 BLOCKERS = [re.compile(_BLOCKER_FWD), re.compile(_BLOCKER_REV)]
 BG_WAIT = re.compile(
     r"(?i)^\s*(?:[a-z][a-z0-9 -]{0,20}\s*·\s*)*[◎◉●○\u2801-\u28ff]\s+Waiting for background agents(?:\s|·|$)")
@@ -69,17 +79,23 @@ INTERRUPT = re.compile(
     r"(?:[ \t(]+|\r?\n[ \t]*(?:·[ \t]*)?(?:\d+(?:\.\d+)? [KMG]?i?B[ \t]+)?\(?)(?:ctrl\+c|esc esc)[ \t]+interrupt\b")
 
 
+MAX_LINE = 300
+RECENT_LINES = 60
+
+
 def classify(screen):
     """waiting | bgwait | working | idle, by herdr's rule priority (300, 110, 105, 100)."""
-    lines = [ln for ln in screen.splitlines() if ln.strip()]
+    raw = [ln[-MAX_LINE:] for ln in screen.splitlines()[-RECENT_LINES:]]
+    lines = [ln for ln in raw if ln.strip()]
     bottom = lines[-14:]
-    if any(rx.search(screen) for rx in BLOCKERS):
+    recent = "\n".join(raw)
+    if any(rx.search(recent) for rx in BLOCKERS):
         return "waiting"
     if any(BG_WAIT.search(ln) for ln in bottom):
         return "bgwait"
     if INTERRUPT.search("\n".join(bottom)):
         return "working"
-    low = screen.lower()
+    low = recent.lower()
     if any(h in low for h in CANCEL_HINTS):
         return "working"
     return "idle"
@@ -97,6 +113,7 @@ STATES = {
     "idle": ("○", "colour243", "colour240", "idle"),
 }
 PRIORITY = ["waiting", "done", "working", "bgwait", "idle"]
+ROW_MARK = "#[align=left]#[default]"  # how the rows this daemon writes begin; tmux's own default row does not
 RED = STATES["waiting"][1]
 
 
@@ -124,7 +141,7 @@ def state_dir():
         base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "agent-status"
     else:
         base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "agent-status"
-    base.mkdir(parents=True, exist_ok=True)
+    base.mkdir(parents=True, exist_ok=True, mode=0o700)
     return base
 
 
@@ -139,7 +156,10 @@ def mux_cmd():
 
 def mux(*args):
     try:
-        r = subprocess.run(mux_cmd() + list(args), capture_output=True, text=True, timeout=15)
+        # UTF-8 explicitly: Windows would decode with the ANSI code page, which cannot represent the glyphs on a Copilot screen
+        # (or the workspace names) and would raise on them.
+        r = subprocess.run(mux_cmd() + list(args), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=15)
     except (OSError, subprocess.TimeoutExpired):
         return 1, ""
     return r.returncode, r.stdout
@@ -184,7 +204,15 @@ def read_json(path, default=None):
 def write_json(path, data):
     tmp = Path(f"{path}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    for attempt in range(6):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:  # Windows: another process has the target open for a moment
+            if attempt == 5:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def alive(pid, created):
@@ -236,10 +264,14 @@ def cmd_hook(event):
     workspace = os.environ.get("PSMUX_SESSION", "") if PER_SESSION else ""
     key = f"{workspace}|{pane}" if workspace else pane
     path = record_path(server_id(), key)
-    if event.lower() == "sessionend":
-        path.unlink(missing_ok=True)
-        return 0
     session = payload.get("sessionId") or payload.get("session_id")
+    if event.lower() == "sessionend":
+        # Only the session that owns the record may remove it: a second Copilot run in the same pane (copilot -p ...) ends
+        # while the main agent is still running.
+        rec = read_json(path)
+        if rec is None or not session or rec.get("session") == session:
+            path.unlink(missing_ok=True)
+        return 0
     if not session:
         return 0
     if workspace:  # a bare %N could name a pane in any workspace's server
@@ -282,7 +314,7 @@ def typed_line(pane, started):
 PANE_FIELDS = [
     "#{session_id}", "#{session_name}", "#{session_created}", "#{session_attached}", "#{window_id}",
     "#{window_index}", "#{window_name}", "#{window_active}", "#{pane_id}", "#{pane_active}",
-    "#{pane_dead}", "#{pane_current_path}", "#{pane_current_command}", "#{window_layout}", "#{pane_index}",
+    "#{pane_dead}", "#{pane_current_path}", "#{pane_current_command}", "#{window_layout}", "#{pane_index}", "#{pane_pid}",
 ]
 
 
@@ -299,9 +331,17 @@ def list_panes():
             return None
         lines = []
         for name in names.splitlines():
-            rc, out = mux("list-panes", "-s", "-t", name, "-F", fmt) if name else (1, "")
-            if rc == 0:
-                lines += out.splitlines()
+            if not name:
+                continue
+            rc, out = mux("list-panes", "-s", "-t", name, "-F", fmt)
+            if rc != 0:
+                # A workspace that closed between the two calls is fine; one that is still there but did not answer makes the
+                # whole listing incomplete, and an incomplete listing must not be mistaken for "those panes are gone".
+                rc2, again = mux("list-sessions", "-F", "#{session_name}")
+                if rc2 != 0 or name in again.splitlines():
+                    return None
+                continue
+            lines += out.splitlines()
     panes = []
     for line in lines:
         f = line.split("\t")
@@ -311,6 +351,7 @@ def list_panes():
             sid=f[0], session=f[1], created=int(f[2] or 0), attached=int(f[3] or 0), wid=f[4],
             widx=int(f[5] or 0), wname=f[6], wactive=f[7] == "1", pane=f[8], pactive=f[9] == "1",
             dead=f[10] == "1", path=f[11], cmd=f[12], layout=f[13], pidx=int(f[14] or 0),
+            ppid=int(f[15]) if f[15].isdigit() else 0,
             key=f"{f[1]}|{f[8]}" if PER_SESSION else f[8]))
     return panes
 
@@ -373,7 +414,12 @@ class Poller:
         self.conf_files = None
         self.conf_sig = self.conf_pending = None
 
-    def agents(self, panes):
+    def agents(self, panes, prune=False):
+        """Agent records of panes that exist and whose process is still running, by pane key.
+
+        Read-only unless `prune` is set. Only the daemon prunes, and only after a complete pane listing: a failed or partial
+        listing looks like "every pane is gone", and a deleted record is never recreated (the hook runs once per session).
+        """
         live = {p["key"] for p in panes}
         out = {}
         for f in records_dir().glob(f"{self.srv}_*.json"):
@@ -382,7 +428,8 @@ class Poller:
                 continue
             key = rec.get("key") or rec["pane"]
             if key not in live or ("pid" in rec and not alive(rec["pid"], rec["created"])):
-                f.unlink(missing_ok=True)
+                if prune:
+                    f.unlink(missing_ok=True)
                 continue
             out[key] = rec
         return out
@@ -491,14 +538,23 @@ class Poller:
             # A custom status line is clickable only where a range says so. The session range carries the
             # session id, which repeats from server to server on psmux, so it is left out there.
             chips.append(chip if PER_SESSION else f"#[range=session|{s['sid']}]{chip}#[norange]")
-        row0 = (f"#[align=left]#[default] {' '.join(chips)}#[align=right]{self.summary(counts)}"
+        row0 = (f"{ROW_MARK} {' '.join(chips)}#[align=right]{self.summary(counts)}"
                 f"{st(MUTED, BAR)} #H {st(ACCENT, BAR)}%H:%M #[default] ")
         row1 = (f"#[align=left]#[default]{st(MUTED, BAR)} #S {st(ACCENT, BAR)}› #[default]"
                 f"#{{W:#[range=window|#{{window_index}}]{norm_fmt}#[norange] ,"
                 f"#[range=window|#{{window_index}}]{cur_fmt}#[norange] }}")
         return row0, row1
 
-    def apply(self, order, states):
+    def actual(self):
+        """What is really set right now, for the options this daemon owns (tmux only; psmux reloads are caught by the watcher)."""
+        def get(*opt):
+            rc, out = mux("show-options", "-gq" + ("w" if opt[0] == "w" else ""), "-v", opt[-1])
+            return out.rstrip("\n") if rc == 0 else None
+        return {"wsf": get("w", "window-status-format"), "wsc": get("w", "window-status-current-format"),
+                "sum": get("@agent_summary"), "row0": get("status-format[0]"), "row1": get("status-format[1]"),
+                "status": get("status")}
+
+    def apply(self, order, states, verify=False):
         counts = {}
         for v in states.values():
             counts[v] = counts.get(v, 0) + 1
@@ -512,7 +568,18 @@ class Poller:
             norm, cur = self.window_formats(sub_order)
             row0, row1 = self.workspace_rows(order, norm, cur, counts)
             want = {"wsf": norm, "wsc": cur, "sum": summary, "multi": multi, "row0": row0, "row1": row1}
-            old, cmds = self.applied.get(target, {}), []
+            old, cmds = dict(self.applied.get(target, {})), []
+            if verify and not PER_SESSION:
+                # Compare with what is set now, so a config reload or a hand edit of the bar is put back, while options this
+                # daemon does not own (`status` in single-workspace mode) are left as the user set them.
+                act = self.actual()
+                for k in ("wsf", "wsc", "sum", "row0", "row1"):
+                    if act[k] != want[k] and not (k.startswith("row") and not multi):
+                        old[k] = None
+                if multi and act["status"] != "2":
+                    old["multi"] = False
+                if not multi and (act["row0"] or "").startswith(ROW_MARK):
+                    old["multi"] = True  # rows left by an earlier daemon (or before a reload): take them down
             scope = ["-g"] + (["-t", target] if target else [])
             window_opt = "set-option" if PER_SESSION else "set-window-option"
             if want["wsf"] != old.get("wsf"):
@@ -528,8 +595,8 @@ class Poller:
                     cmds.append(["set-option", *scope, "status-format[1]", row1])
                 if not old.get("multi"):
                     cmds.append(["set-option", *scope, "status", "2"])
-            elif old.get("multi") is not False:
-                # The whole array: unsetting one element deletes it and leaves a blank row, not the default.
+            elif old.get("multi"):
+                # Back to one workspace. The whole array: unsetting one element deletes it and leaves a blank row, not the default.
                 unset = ["-gu"] + (["-t", target] if target else [])
                 cmds += [["set-option", *unset, "status-format"], ["set-option", *scope, "status", "on"]]
             if PER_SESSION:
@@ -545,15 +612,19 @@ class Poller:
             g = STATES[state][0]
             text = (f"{g} {p['session']}:{p['wname']} is waiting for you" if state == "waiting"
                     else f"{g} {p['session']}:{p['wname']} finished")
-            mux("display-message", *(["-t", p["session"]] if PER_SESSION else []), "-d", "4000", text)
+            # display-message expands formats, and the names in `text` come from the user or from a terminal title.
+            mux("display-message", *(["-t", p["session"]] if PER_SESSION else []), "-d", "4000", text.replace("#", "##"))
             if os.environ.get("AGENT_STATUS_NOTIFY", "1") == "0":
                 continue
             try:
                 quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 if sys.platform == "darwin" and shutil.which("osascript"):
-                    subprocess.Popen(["osascript", "-e", f"display notification {json.dumps(text)} with title \"agent\""], **quiet)
+                    # The text goes in as an argument, not into the script: AppleScript has no \u escapes (so no JSON quoting)
+                    # and a name containing a quote would otherwise end the string.
+                    subprocess.Popen(["osascript", "-e", "on run argv", "-e",
+                                      'display notification (item 1 of argv) with title "agent"', "-e", "end run", text], **quiet)
                 elif shutil.which("notify-send"):
-                    subprocess.Popen(["notify-send", "-a", "agent", text], **quiet)
+                    subprocess.Popen(["notify-send", "-a", "agent", "--", text], **quiet)
             except OSError:
                 pass
 
@@ -646,12 +717,12 @@ class Poller:
             panes = list_panes() or panes
             # Restored agents re-register a few seconds later; a snapshot taken before that would lose them.
             self.hold_until = time.time() + 45
-        agents = self.agents(panes)
+        agents = self.agents(panes, prune=True)
         states, notes = self.observe(panes, agents)
-        if time.time() - self.last_apply > 5:
-            self.applied = {}  # a config reload resets the formats; put ours back
+        verify = time.time() - self.last_apply > 5
+        if verify:
             self.last_apply = time.time()
-        self.apply(self.compose(panes, states), states)
+        self.apply(self.compose(panes, states), states, verify)
         self.notify(notes)
         self.track(panes, agents)
         self.watch_config()
@@ -661,6 +732,43 @@ class Poller:
 def server_pid():
     rc, out = mux("display-message", "-p", "#{pid}")
     return out.strip() if rc == 0 else ""
+
+
+def prune_state(max_days=30):
+    """Drop state that nothing will read again: other servers' files and typed-line captures older than a week or a month."""
+    now = time.time()
+    try:
+        os.chmod(state_dir(), 0o700)
+    except OSError:
+        pass
+    keep = ("layout_", "mem_", "daemon_", "restored_")
+    for f in state_dir().iterdir():
+        try:
+            if f.is_file() and f.name.startswith(keep) and f"_{server_id()}" not in f.name \
+                    and now - f.stat().st_mtime > max_days * 86400:
+                f.unlink()
+        except OSError:
+            pass
+    for sub_dir, days in ((records_dir(), 7), (state_dir() / "typed", 7)):
+        if not sub_dir.is_dir():
+            continue
+        try:
+            os.chmod(sub_dir, 0o700)  # typed lines and session ids: private, whatever umask created them
+        except OSError:
+            pass
+        for f in sub_dir.iterdir():
+            try:
+                other_server = sub_dir == records_dir() and not f.name.startswith(server_id())
+                if f.is_file() and now - f.stat().st_mtime > days * 86400 and (other_server or sub_dir != records_dir()):
+                    f.unlink()
+            except OSError:
+                pass
+    log = state_dir() / "daemon.log"
+    try:
+        if log.exists() and log.stat().st_size > 256 * 1024:
+            log.write_text(log.read_text(encoding="utf-8", errors="replace")[-64 * 1024:], encoding="utf-8")
+    except OSError:
+        pass
 
 
 def cmd_daemon():
@@ -689,6 +797,7 @@ def cmd_daemon():
     def stamp(ok=True):
         write_json(lock, {"pid": me.pid, "created": me.create_time(), "spid": spid, "ok": ok, "ver": version})
     stamp()
+    prune_state()
     poller, first, misses = Poller(), True, 0
     while True:
         cur = read_json(lock)
@@ -705,7 +814,8 @@ def cmd_daemon():
             ok = poller.tick(first)
         except Exception as e:  # keep polling through a transient failure
             ok = True
-            (state_dir() / "daemon.log").open("a").write(f"{time.ctime()}: {e!r}\n")
+            with (state_dir() / "daemon.log").open("a", encoding="utf-8") as log:
+                log.write(f"{time.ctime()}: {e!r}\n")
         if ok:
             if misses:
                 stamp()
@@ -748,9 +858,13 @@ def quote(args):
 
 
 def typed_tokens(typed):
-    """Tokens of a plain one-command line, or None when it has pipes, && , ; and the like."""
+    """Raw words of a plain one-command line, or None when it has pipes, && , ; and the like.
+
+    Non-POSIX mode keeps every word exactly as typed (quotes, `$VAR`, `~` included), so a restored line means what it meant when it
+    was typed; joining them with spaces only normalises the gaps between words.
+    """
     try:
-        lex = shlex.shlex(typed, posix=True, punctuation_chars=True)
+        lex = shlex.shlex(typed, posix=False, punctuation_chars=True)
         lex.whitespace_split = True
         tokens = list(lex)
     except ValueError:
@@ -761,25 +875,32 @@ def typed_tokens(typed):
 def resume_command(agent):
     """The original launch with any --resume/--continue removed and --resume=<session id> added."""
     tokens = typed_tokens(agent["typed"]) if agent.get("typed") and not IS_WIN else None
-    return quote(strip_resume(tokens or agent["argv"]) + [f"--resume={agent['session']}"])
+    resume = f"--resume={agent['session']}"
+    if tokens:
+        return " ".join(strip_resume(tokens) + [resume])
+    return quote(strip_resume(agent["argv"]) + [resume])
 
 
 def restore_snapshot(sessions):
     rc, out = mux("list-sessions", "-F", "#{session_name}")
-    existing = set(out.split()) if rc == 0 else set()
+    # One name per line: a workspace called `my work` must not look absent, or a restore would add its windows to the live one.
+    existing = set(out.splitlines()) if rc == 0 else set()
     made, active = [], None
     for s in sessions:
         if s["name"] in existing or not s["windows"]:
             continue
-        first, sel_win = True, None
+        first, sel_win, failed = True, None, False
         for w in s["windows"]:
             p0 = w["panes"][0]
             target = ["new-session", "-d", "-s", s["name"]] if first else ["new-window", "-d", "-t", s["name"] + ":"]
             rc, out = mux(*target, "-c", p0["path"] or ".", "-P", "-F",
                           "#{window_id} #{pane_id} #{window_index} #{pane_index}")
-            first = False
             if rc != 0 or len(out.split()) < 4:
+                if first:
+                    failed = True  # the workspace was not created; later windows would land in somebody else's
+                    break
                 continue
+            first = False
             wid, pid0, widx, pidx0 = out.split()[:4]
             if PER_SESSION:  # ids repeat from server to server; name the workspace
                 wid, pid0 = f"{s['name']}:{widx}", f"{s['name']}:{widx}.{pidx0}"
@@ -802,6 +923,8 @@ def restore_snapshot(sessions):
                     mux("select-pane", "-t", pid)
             if w.get("active"):
                 sel_win = wid
+        if failed:
+            continue
         if sel_win:
             mux("select-window", "-t", sel_win)
         made.append(s["name"])
@@ -849,14 +972,47 @@ def cmd_closed():
     return 0
 
 
+FRESH_SECONDS = float(os.environ.get("AGENT_STATUS_FRESH", "30"))
+FRESH_SECONDS_PSMUX = 600  # psmux can hand out a pre-started (warm) server, so its session may be older
+
+
+def fresh_server(panes):
+    """True only for a server that has just been started and has nothing of the user's in it.
+
+    A single default-named session holding one idle shell is also what a long-running server looks like, and replacing it would
+    kill whatever the user is doing (a live Copilot session, an editor). So the session must be new, its pane an idle shell with
+    nothing running under it and no agent record, and the restore must not have been done for it already.
+    """
+    if len(panes) != 1:
+        return False
+    p = panes[0]
+    if not p["session"].isdigit():
+        return False
+    if time.time() - p["created"] > (FRESH_SECONDS_PSMUX if PER_SESSION else FRESH_SECONDS):
+        return False
+    if p["cmd"].lstrip("-").lower().removesuffix(".exe") not in SHELLS:
+        return False
+    if record_path(server_id(), p["key"]).exists():
+        return False
+    try:
+        if not p["ppid"] or psutil.Process(p["ppid"]).children():
+            return False
+    except psutil.Error:
+        return False
+    done = read_json(state_dir() / f"restored_{server_id()}.json")
+    return not (done and done.get("created") == p["created"] and done.get("name") == p["session"])
+
+
 def auto_restore(panes):
-    """On a fresh server (one default-named session, one window, one pane) restore the last snapshot."""
-    if len(panes) != 1 or not panes[0]["session"].isdigit():
+    """On a fresh server restore the last snapshot (see fresh_server for what that means)."""
+    if not fresh_server(panes):
         return False
     snap = read_json(state_dir() / f"layout_{server_id()}.json")
     if not snap or snap.get("clean") or not worth_restoring(snap.get("sessions", [])):
         return False
-    placeholder = panes[0]["session"]
+    p = panes[0]
+    write_json(state_dir() / f"restored_{server_id()}.json", {"created": p["created"], "name": p["session"]})
+    placeholder = p["session"]
     mux("rename-session", "-t", placeholder, "_agent_new")
     made, active = restore_snapshot(snap["sessions"])
     if not made:
@@ -895,7 +1051,22 @@ def esc_menu(text):
     return text.replace("#", "##").replace(";", " ")
 
 
+def here_session(current=""):
+    """The workspace the key was pressed in.
+
+    tmux bindings pass `#{pane_id}` (`%N`: safe in any shell quoting) and the name is looked up here, so a workspace called
+    `a"b$c` or `it's` never has to travel through the shell command a binding builds. ($TMUX_PANE is not usable for this: in a
+    run-shell it names the server's current pane, not the pane of the client that pressed the key.) psmux passes the name itself.
+    """
+    if PER_SESSION or not re.fullmatch(r"%\d+", current or ""):
+        return current
+    rc, out = mux("display-message", "-p", "-t", current, "#{session_name}")
+    return out.rstrip("\n") if rc == 0 else ""
+
+
 def cmd_menu(mode="switch", client="", current="", window=""):
+    pane_arg = current if re.fullmatch(r"%\d+", current or "") else ""
+    current = here_session(current)
     if mode == "move" and PER_SESSION:
         mux("display-message", "-t", current, "moving a window to another workspace is not available with psmux")
         return 0
@@ -929,13 +1100,17 @@ def cmd_menu(mode="switch", client="", current="", window=""):
         n += 1
     rows.append(None)
     # %1, not %%: tmux substitutes only the first %% in a template.
-    fresh = "new-session -d -s '%1' ; " + (f"move-window {src}-t '%1:' ; " if mode == "move" else "")
+    switch_to = f"switch-client {' '.join(cflag)} -t '%1'"
+    if PER_SESSION:  # psmux: a plain new-session switches this client to the new session itself (see agent-status.nix)
+        fresh = "new-session -s '%1'"
+    else:
+        fresh = "new-session -d -s '%1' ; " + (f"move-window {src}-t '%1:' ; " if mode == "move" else "")
     if mode == "switch":
         rows.append((f"#[fg={RED}]✗#[default] Jump to next waiting", "a", f"run-shell '{me} next'"))
     rows.append((f"#[fg={ACCENT}]＋#[default] New workspace", "N",
-                 f"command-prompt -p 'new workspace:' \"{fresh}switch-client {' '.join(cflag)} -t '%1'\""))
+                 f"command-prompt -p 'new workspace:' \"{fresh}{'' if PER_SESSION else switch_to}\""))
     if mode == "switch" and not PER_SESSION:
-        rows.append(("  Move this window to…", "M", f"run-shell \"{me} menu move '{client}' '{current}' '{window}'\""))
+        rows.append(("  Move this window to…", "M", f"run-shell \"{me} menu move '{client}' '{pane_arg}' '{window}'\""))
     flat = []
     for r in rows:
         flat += list(r) if r else ["", "", ""]
@@ -971,7 +1146,7 @@ def cmd_next(session="", pane=""):
 
 def cmd_workspace(step="1", client="", current=""):
     """Switch to the next (1) or previous (-1) workspace in the order of the top row, wrapping round."""
-    # The caller passes the workspace name: a session id is `$N`, which the shell running a binding would expand.
+    current = here_session(current)
     panes = list_panes() or []
     seen = {}
     for p in panes:
@@ -999,6 +1174,11 @@ def cmd_status():
 
 
 def main(argv):
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        try:  # hook payloads are UTF-8 JSON; the default on Windows is the ANSI code page
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     if len(argv) < 2:
         print(__doc__)
         return 2

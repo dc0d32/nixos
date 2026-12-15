@@ -217,7 +217,7 @@ hardcoded bash path; `nix flake check` runs the same hook.
 - System-level (`flake.modules.nixos.*`): PipeWire, kernel, services,
   boot — `sudo nixos-rebuild switch --flake .#pb-x1`.
 - User-level (`flake.modules.homeManager.*`): dotfiles, EasyEffects,
-  waybar, zsh, alacritty — `home-manager switch --flake .#'p@pb-x1'`.
+  waybar, zsh, kitty — `home-manager switch --flake .#'p@pb-x1'`.
 - Editing a `flake.modules.nixos.*` module and only running
   home-manager (or vice versa) silently has no effect.
 
@@ -295,7 +295,7 @@ headless WSL and macOS.
 
 - `guide` — the cheat sheet. On a desktop it opens from `Mod+Slash`, the
   `?` button in waybar, or "Help & Tips" in fuzzel; everywhere it's just
-  `guide`. Re-execs itself inside alacritty when it has no tty on stdin
+  `guide`. Re-execs itself inside kitty when it has no tty on stdin
   *and* stdout, so one command serves the launcher and the shell.
 - `tip` — a rotating tip. The **content advances every hour**; the push
   surfaces are a mako notification at graphical login
@@ -379,7 +379,7 @@ documented in `flake-modules/markdown-viewer.nix`:
 `md-view` also renders ```mermaid blocks via `mermaid-ascii`
 (`overlays/mermaid-ascii.nix` — not in nixpkgs; the packaged
 alternative, mermaid-cli, is a 2.1 GiB Chromium closure that emits
-images alacritty cannot display).
+images the terminal cannot display).
 
 mermaid-ascii understands only a subset, and fails two ways:
 unsupported diagram *types* exit non-zero (easy), but unsupported node

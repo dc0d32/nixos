@@ -504,10 +504,10 @@ upstream more closely.
 What's shared from one definition: the **starship prompt**
 (`flake.lib.starshipSettings`, also used by zsh), the **`terminal-help.md`**
 guide (the `tools` command renders it on both sides), and the alias set.
-`hm_win` also sets the Windows Terminal default **font** (RecMono Nerd
-Font) via a non-destructive `jq` merge, leaving all keybindings at their
-defaults. `hm_win` is imported only on the WSL hosts (it needs `/mnt/c`).
-Tools with no native Windows build (`lnav`, `tmux`) are omitted. On first
+`hm_win` also merges a generated Windows Terminal profile (the Fantasque "Terminal" Nerd Font, kitty's palette, padding, cursor and
+85% opacity; see "Managed terminals" above) into `settings.json` with `jq`, leaving the user's own schemes and keybindings alone.
+It also deploys `psmux` (the native-Windows tmux) with the same status bar and workspace/agent-status layer as the Linux and macOS tmux.
+`hm_win` is imported only on the WSL hosts (it needs `/mnt/c`). Tools with no native Windows build (`lnav`) are omitted. On first
 launch the PowerShell profile and zsh both run a one-time
 `atuin import` to seed shell history.
 

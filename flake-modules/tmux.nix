@@ -70,16 +70,17 @@ in
 
   flake.modules.homeManager.tmux = { config, lib, pkgs, ... }: {
     # tmux reads its config only when the server starts, so `home-manager switch` alone never reaches a
-    # running tmux. Re-source it into every running server of this user right after the files are written.
+    # running tmux. Re-source it into the running default server right after the files are written.
     # A server from an older tmux than this package refuses (protocol mismatch) and is simply skipped. After
     # that, the agent-status daemon reloads on later config changes by itself (psmux included).
     home.activation.reloadTmux = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      sockets="''${TMUX_TMPDIR:-/tmp}/tmux-$(${pkgs.coreutils}/bin/id -u)"
-      for socket in "$sockets"/*; do
-        [ -S "$socket" ] || continue
+      # Only the default server: it is the one that loads this file. Other servers (`tmux -L name`, `-f other.conf`) belong
+      # to something else and must not be handed this config.
+      socket="''${TMUX_TMPDIR:-/tmp}/tmux-$(${pkgs.coreutils}/bin/id -u)/default"
+      if [ -S "$socket" ]; then
         $DRY_RUN_CMD ${config.programs.tmux.package}/bin/tmux -S "$socket" \
           source-file ${config.xdg.configHome}/tmux/tmux.conf >/dev/null 2>&1 || true
-      done
+      fi
     '';
 
     programs.tmux = {

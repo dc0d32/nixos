@@ -470,7 +470,7 @@ let
         # Reload this config in place (prefix r).
         bind r source-file ~/.psmux.conf \; display "config reloaded"
 
-        ${config.flake.lib.agentStatus.tmuxBlock agentStatusCmd}
+        ${config.flake.lib.agentStatus.psmuxBlock agentStatusCmd}
       '';
 
       # herdr config — the same flake.lib.herdrSettings the Linux/macOS
