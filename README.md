@@ -330,10 +330,10 @@ keeps the whole thing reversible to vanilla macOS with no repave.
 Bootstrap on a fresh Mac:
 
 ```sh
-# 1. Install Nix (Determinate Systems installer — Apple-Silicon-aware,
-#    creates the /nix APFS volume and enables flakes out of the box).
-curl --proto '=https' --tlsv1.2 -sSf -L \
-  https://install.determinate.systems/nix | sh -s -- install
+# 1. Install Nix (the official multi-user installer — creates the /nix
+#    APFS volume, the _nixbld* users and the nix-daemon launchd job; flakes
+#    are switched on by home-manager's user nix.conf afterwards).
+sh <(curl --proto '=https' --tlsv1.2 -sSfL https://nixos.org/nix/install) --daemon
 
 # 2. Clone this flake and activate the user environment.
 git clone https://github.com/dc0d32/nixos ~/nixos && cd ~/nixos
@@ -348,8 +348,9 @@ Going back to stock macOS (no repave):
 ```sh
 home-manager uninstall          # removes ~/.config/home-manager state,
                                 # profile, and dotfile symlinks
-sudo /nix/nix-installer uninstall   # removes /nix, _nixbld* users,
-                                # and the /etc/{zshrc,bashrc} hooks
+# then remove Nix itself by hand: the Nix manual's "Uninstalling Nix" section
+# for macOS multi-user lists the launchd job, the /nix volume, the _nixbld*
+# users and the /etc/{zshrc,bashrc} hooks.
 rm -rf ~/Library/Fonts/HomeManager  # the flake-managed font dir
 ```
 
@@ -362,6 +363,22 @@ backup) are absent. `aarch64-darwin` is intentionally **not** added to
 itself, and `homeConfigurations` is published regardless, so leaving it
 out keeps `nix flake check` from carrying an un-buildable check on the
 Linux hosts.
+
+### After a macOS upgrade
+
+A macOS upgrade can break Nix without touching `$HOME`: it may overwrite
+`/etc/zshrc` and `/etc/bashrc` (Nix leaves `PATH`), remove the nix-daemon
+launchd job, or leave an `/etc/nix/nix.conf` without the LAN cache include
+(every Nix command then warns `ignoring untrusted substituter`). Run:
+
+```sh
+scripts/mac-restore.sh            # check, repair (asks for sudo), re-switch
+scripts/mac-restore.sh --check    # report only; no sudo, changes nothing
+```
+
+Each step checks first and fixes only what is broken, so it is safe to re-run.
+It reinstalls Nix only if Nix is gone entirely (and asks first), and will not
+touch an existing `/nix/store` it cannot account for.
 
 ### General Mac LAN cache
 

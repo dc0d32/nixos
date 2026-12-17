@@ -10,18 +10,18 @@
 # ("HM runs standalone so the same user modules can apply on macOS
 # later"). Concretely:
 #
-#   - The Nix package manager itself (Determinate Systems installer on
-#     Apple Silicon) owns the only system footprint: the /nix APFS
-#     volume, the _nixbld* build users, and a few lines appended to
-#     /etc/zshrc + /etc/bashrc. Removed wholesale by
-#     `/nix/nix-installer uninstall`.
+#   - The Nix package manager itself (the official multi-user installer)
+#     owns the only system footprint: the /nix APFS volume, the _nixbld*
+#     build users, the nix-daemon launchd job, and a few lines appended to
+#     /etc/zshrc + /etc/bashrc. A macOS upgrade can damage that footprint;
+#     `scripts/mac-restore.sh` checks and repairs it.
 #   - This config writes ONLY under $HOME (~/.nix-profile,
 #     ~/.config/home-manager, ~/.local/state/…, dotfile symlinks, and
 #     per-user launchd agents under ~/Library/LaunchAgents). No sudo,
 #     no /etc, no `defaults write`, no system launchd daemons. Removed
 #     by `home-manager uninstall`.
 #
-# So "I don't want this anymore" is two commands back to vanilla macOS,
+# So "I don't want this anymore" is a short walk back to vanilla macOS,
 # no repave. nix-darwin is intentionally NOT used — it is the layer that
 # mutates /etc, launchd daemons, and `defaults`, which is exactly the
 # system-level footprint this host is built to avoid.
@@ -41,8 +41,8 @@
 #   home-manager switch --flake .#'p@pb-mb'
 #
 # Retire when: the M4 Air is decommissioned, or the experiment is
-#   abandoned (delete this file + `home-manager uninstall` +
-#   `/nix/nix-installer uninstall` on the Mac).
+#   abandoned (delete this file + `home-manager uninstall` + uninstall
+#   Nix itself on the Mac, per the Nix manual).
 { config, ... }:
 let
   hostName = "pb-mb";
