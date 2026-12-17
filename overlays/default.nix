@@ -42,4 +42,10 @@
   # static release binaries (upstream builds need Rust 1.96.1 + Zig 0.16).
   # Retire when nixpkgs packages it. See the file header.
   (import ./herdr.nix)
+
+  # github-copilot-app: the GitHub Copilot desktop app, absent from
+  # nixos-26.05 and months stale on nixpkgs master. Prebuilt unfree binary.
+  # Retire when the followed nixpkgs packages a current version. See the
+  # file header.
+  (import ./github-copilot-app.nix)
 ]

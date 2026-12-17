@@ -74,6 +74,8 @@ let
         # ~/Library/Fonts/HomeManager/. See flake-modules/fonts.nix.
         config.flake.modules.homeManager.fonts
         config.flake.modules.homeManager.lan-nix-cache
+        # Agentic GitHub Copilot desktop app (.dmg from overlays/github-copilot-app.nix).
+        config.flake.modules.homeManager.github-copilot-app
       ];
 
       # HM manages itself.

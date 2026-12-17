@@ -57,6 +57,13 @@ Design choices:
   live under `flake-modules/<feature>.nix`.
 - **Compositor**: niri. **Shell**: zsh. **Editor**: vim.
   **Terminal**: kitty on Linux and macOS (macOS keeps Terminal.app, which cannot be removed); Windows Terminal, styled like kitty, on native Windows.
+- **GitHub Copilot desktop app** (`github/app`, the agentic GUI companion to the Copilot CLI) on every
+  machine with a screen: the niri laptops and desktop and the Mac install it from `overlays/github-copilot-app.nix`
+  (bump that file to update); Windows gets it from winget (`GitHub.CopilotApp`, kept current by `hm_win --setup`).
+  The headless WSL hosts skip it. Linux sign-in needs a Secret Service, which `flake-modules/keyring.nix` provides.
+  On Windows `hm_win` also keeps `~/.copilot/settings.json` (CLI and app) as flake defaults plus a per-machine overlay
+  (`~/.config/nixwin/copilot-settings.overlay.json`, never overwritten, and it absorbs edits made inside Copilot); see
+  `flake-modules/copilot-settings.nix`. `copilot-settings.py show` prints the layers.
 - **No secrets module yet** — added later if needed (sops-nix or agenix).
 
 ## Day-to-day

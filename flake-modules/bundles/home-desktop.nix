@@ -13,7 +13,7 @@
 #
 # = dev ++ [
 #     audio bluetooth chrome desktop-extras
-#     desktop-shell file-manager fonts hardware-hacking idle
+#     desktop-shell file-manager fonts github-copilot-app hardware-hacking idle
 #     kitty lockscreen niri polkit-agent vscode wallpaper
 #   ]
 #
@@ -48,6 +48,7 @@
       electronics
       file-manager
       fonts
+      github-copilot-app
       idle
       kitty
       lockscreen

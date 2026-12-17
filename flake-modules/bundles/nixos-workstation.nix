@@ -15,7 +15,7 @@
 # Members:
 #   impermanence backup gpu power networking nix-settings lan-nix-cache system-utils
 #   bin-bash users fonts locale battery audio bluetooth boot
-#   kernel-latest file-manager login-ly niri lockscreen
+#   kernel-latest file-manager login-ly keyring niri lockscreen
 #   home-manager-bootstrap nixos-clone
 #
 # `nixos-clone` (the per-user ~/nixos checkout) is here rather than in
@@ -62,6 +62,8 @@
     kernel-latest
     file-manager
     login-ly
+    # Secret Service for GUI apps that store a login (Copilot desktop app).
+    keyring
     niri
     lockscreen
     home-manager-bootstrap

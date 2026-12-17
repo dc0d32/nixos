@@ -227,6 +227,10 @@
             # speculatively is harmless on hosts that don't install
             # those apps.
             ".local/share/keyrings"
+            # GitHub Copilot desktop app (Tauri identifier
+            # com.github.githubapp): settings, window state, local sessions.
+            ".config/com.github.githubapp"
+            ".local/share/com.github.githubapp"
             # dconf — GTK app prefs (file manager state, gtk dark mode,
             # cursor blink, per-app remembered window sizes). Browsers
             # and GTK apps key off this; losing it resets a long tail

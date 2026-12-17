@@ -142,7 +142,7 @@ let
   # winget packages that move fast and gain features we configure (psmux 3.4.0 added the extended-keys
   # options this config sets, and fixed mouse and Alacritty input bugs). Step 1 installs only what is
   # missing, so these are also upgraded when already installed; `winget upgrade` does nothing when current.
-  wingetKeepCurrent = [ "marlocarlo.psmux" ];
+  wingetKeepCurrent = [ "marlocarlo.psmux" "GitHub.CopilotApp" ];
 
   # How psmux and the Copilot hooks run flake-modules/agent-status/agent-status.py on Windows: through uv, which
   # builds its psutil environment from the script's own header on first use (hm_win --setup warms it).
@@ -155,6 +155,9 @@ let
     { name = "PowerShell 7"; id = "Microsoft.PowerShell"; }
     { name = "Windows Terminal"; id = "Microsoft.WindowsTerminal"; }
     { name = "Azure CLI"; id = "Microsoft.AzureCLI"; }
+    # GitHub Copilot desktop app (agent-native companion to the Copilot CLI). Ships a release about
+    # every five days, so it is also in wingetKeepCurrent.
+    { name = "GitHub Copilot"; id = "GitHub.CopilotApp"; }
   ];
 
   # CLI packages installed via winget. Most are here because their Scoop
@@ -428,6 +431,8 @@ let
       #   - the `if-shell -F "#{alternate_on}" …` PageUp binding (Windows
       #     Terminal / alacritty already own scrollback, and format
       #     conditionals aren't in psmux's subset)
+      copilotSettingsDefaults = pkgs.writeText "copilot-settings-defaults.json"
+        (builtins.toJSON config.flake.lib.copilotSettings.defaults);
       agentStatusHooks = pkgs.writeText "agent-status-hook.json"
         (config.flake.lib.agentStatus.hookFile { powershell = "${agentStatusCmd} hook"; });
 
@@ -925,6 +930,8 @@ let
       cp ${psmuxConf}            "$out/psmux.conf"
       cp ${config.flake.lib.agentStatus.script} "$out/agent-status.py"
       cp ${agentStatusHooks}     "$out/agent-status-hook.json"
+      cp ${config.flake.lib.copilotSettings.script} "$out/copilot-settings.py"
+      cp ${copilotSettingsDefaults} "$out/copilot-settings-defaults.json"
       cp ${herdrToml}           "$out/herdr.toml"
       cp ${btopConf}            "$out/btop.conf"
       cp ${../terminal-help.md}  "$out/terminal-help.md"
@@ -1230,6 +1237,20 @@ let
           2>/dev/null || true
       fi
 
+      # Copilot settings: flake defaults + this machine's overlay, merged into ~/.copilot/settings.json
+      # (CLI and desktop app). The overlay lives next to these files and is never overwritten here.
+      deploy "$src/copilot-settings.py" "$nixwin/copilot-settings.py"
+      deploy "$src/copilot-settings-defaults.json" "$nixwin/copilot-settings.defaults.json"
+      apply_copilot_settings() {
+        if [ -n "$psexe" ]; then
+          echo "hm_win: copilot settings (defaults + overlay)"
+          "$psexe" -NoProfile -NonInteractive -Command \
+            'if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --quiet --script "$env:USERPROFILE\.config\nixwin\copilot-settings.py" apply --defaults "$env:USERPROFILE\.config\nixwin\copilot-settings.defaults.json" } else { Write-Host "  skipped: uv not installed yet (run hm_win --setup)" }' \
+            || echo "hm_win: copilot settings step failed (settings.json left as it was)"
+        fi
+      }
+      apply_copilot_settings
+
       setup_win="$(wslpath -w "$nixwin/setup.ps1")"
       if [ "$run_setup" -eq 1 ]; then
         if [ -z "$psexe" ]; then
@@ -1244,6 +1265,8 @@ let
         # setup.ps1 just installed btop4win via winget; the earlier deploy
         # pass ran before that and skipped btop.conf. Land it now.
         deploy_btop_conf
+        # uv may have been installed just now, so a first-ever run could not apply the settings earlier.
+        apply_copilot_settings
       fi
 
       # Retire the Start-menu shortcuts earlier versions made for WezTerm and Tabby,
