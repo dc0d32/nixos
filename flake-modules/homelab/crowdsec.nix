@@ -99,8 +99,11 @@
             };
             settings = {
               config.api.server.enable = true;
-              config.api.client.credentials_path =
-                "/var/lib/crowdsec/state/local_api_credentials.yaml";
+              # No credentials_path override: 26.11's crowdsec-setup unit is sandboxed with ReadWritePaths limited to
+              # /var/lib/crowdsec/data, so a custom path elsewhere (the old /var/lib/crowdsec/state) makes
+              # `cscli machines add --file` fail with "read-only file system" AFTER it registered the machine, and every
+              # retry then dies with "user 'edge': user already exist": crowdsec and the bouncer never start and the edge
+              # runs without IPS (seen on Ursa 2026-12-19). The module default lives under data_dir, which is writable.
               acquisitions = [{
                 source = "file";
                 filenames = [ "/var/log/caddy/access-*.log" ];
