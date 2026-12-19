@@ -87,9 +87,6 @@
             # Standalone edge: agent + LAPI + bouncer on one box. Without the
             # local API server the module never bootstraps the machine creds and
             # the agent fatals "no API client section".
-            settings.general.api.server.enable = true;
-            settings.lapi.credentialsFile =
-              "/var/lib/crowdsec/state/local_api_credentials.yaml";
             hub = {
               # crowdsecurity/caddy => Caddy JSON parser + base-http scenarios;
               # http-cve => known-exploit detection.
@@ -100,7 +97,10 @@
               # whitelists => never ban RFC1918 (LAN clients).
               parsers = [ "crowdsecurity/syslog-logs" "crowdsecurity/whitelists" ];
             };
-            localConfig = {
+            settings = {
+              config.api.server.enable = true;
+              config.api.client.credentials_path =
+                "/var/lib/crowdsec/state/local_api_credentials.yaml";
               acquisitions = [{
                 source = "file";
                 filenames = [ "/var/log/caddy/access-*.log" ];
@@ -124,7 +124,7 @@
           # store-path config. Materialise the same settings there (crowdsec/cscli
           # read YAML; JSON is valid YAML).
           environment.etc."crowdsec/config.yaml".text =
-            builtins.toJSON config.services.crowdsec.settings.general;
+            builtins.toJSON config.services.crowdsec.settings.config;
         }
 
         # --- Caddy-side wiring (only where the edge Caddy runs) -----------

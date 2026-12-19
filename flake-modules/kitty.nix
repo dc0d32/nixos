@@ -63,7 +63,7 @@ in
 
   flake.modules.homeManager.kitty = { lib, pkgs, ... }:
     let
-      inherit (pkgs.stdenv) isDarwin;
+      inherit (pkgs.stdenv.hostPlatform) isDarwin;
     in
     {
       programs.kitty = {

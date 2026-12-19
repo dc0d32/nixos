@@ -18,7 +18,8 @@
 #   - systemd-boot.enable: standard UEFI boot via systemd-boot.
 #   - efi.canTouchEfiVariables: lets the installer/switch register the
 #     boot entry with the firmware. Required for first install; safe to
-#     leave true thereafter.
+#     leave true thereafter. Currently false on the 26.11 branch, see the
+#     comment at the setting.
 #   - systemd-boot.consoleMode = "max": ask firmware for the highest
 #     framebuffer mode it supports. The kernel inherits this mode for
 #     its boot log and TTYs, so the cozette6x13 console font (set in
@@ -40,7 +41,14 @@
 {
   flake.modules.nixos.boot = { lib, ... }: {
     boot.loader.systemd-boot.enable = lib.mkDefault true;
-    boot.loader.efi.canTouchEfiVariables = lib.mkDefault true;
+    # TEMPORARY, NixOS 26.11 only: nixpkgs issue 598294 (github.com/NixOS/nixpkgs/issues/598294). The 26.11
+    # boot installer calls bootctl with SYSTEMD_ESP_PATH and no ESP path, so the first switch that upgrades
+    # systemd-boot writes two EFI entries with partition 0 and an all-zero GUID and appends them to BootOrder;
+    # one OVMF firmware then hung before the boot loader. With this false the installer still copies the new
+    # loader onto the ESP but never writes the firmware's boot list. A fresh install on this setting gets no
+    # firmware entry (the removable-media fallback path still boots on most firmware).
+    # Retire when: issue 598294 is fixed in the nixpkgs this flake follows. Then restore `lib.mkDefault true`.
+    boot.loader.efi.canTouchEfiVariables = lib.mkDefault false;
     boot.loader.systemd-boot.consoleMode = lib.mkDefault "max";
     boot.loader.systemd-boot.configurationLimit = lib.mkDefault 15;
   };
