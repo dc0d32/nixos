@@ -37,6 +37,13 @@ nix fmt .
 # github:...`, which evaluates purely. See "Placeholder hosts" below.
 nix flake check
 
+# Before pushing a flake.lock bump, an overlay or a package override: check that no machine has to
+# COMPILE something big (everything else is fetched from a cache). An overlay on a low-level package
+# rebuilds everything above it: the thrift overlay once made the Mac compile arrow-cpp, pyarrow and
+# the Python tools for 45 minutes. Flags python/arrow/llvm/gcc/kernel-class builds; exit 1 if found.
+./scripts/check-builds.sh                       # this machine's home-manager config
+./scripts/check-builds.sh '.#homeConfigurations."p@wsl-arm".activationPackage'
+
 # Agent-side smoke build (no activation, no sudo)
 nix build .#nixosConfigurations.pb-x1.config.system.build.toplevel
 nix build .#homeConfigurations.'p@pb-x1'.activationPackage
@@ -160,6 +167,12 @@ Rules that follow:
   import it.
 
 ## Module conventions
+
+- Packaging we do ourselves (overlays): **prefer upstream prebuilt release binaries** over source builds
+  (`fetchurl` per platform; hashes from the release's asset digests). Build from source only for a real reason:
+  a patch we need, a fast-tracked fix, or a feature missing from the current release, stated in the overlay
+  header. Source builds cost every host compile time and network access (Go modules, crates.io, PyPI) that
+  some hosts (a work WSL) cannot reach.
 
 - Pure-leaf modules (no host-tunable data) write
   `flake.modules.<class>.<name> = { … };` at the top level.

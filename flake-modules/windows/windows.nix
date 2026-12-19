@@ -254,12 +254,8 @@ let
   # Pure-Python tools with no winget/scoop package — installed via
   # `uv tool install` (uv itself comes from winget above). `vd` is the
   # visidata TUI; matches the Linux toolkit, which gets it from nixpkgs.
-  # graphrag/graphifyy come from the shared `flake.lib.aiUvTools` list
-  # (defined in flake-modules/ai-cli.nix) so Windows and the Linux
-  # ai-cli bundle install the same AI tools from one definition. On
-  # Linux those go through home-manager's uv activation; here they ride
-  # setup.ps1's existing uv step.
-  uvTools = [ "visidata" ] ++ config.flake.lib.aiUvTools;
+  # Tools removed from the fleet (flake-modules/ai-cli.nix) are uninstalled by the same uv step below.
+  uvTools = [ "visidata" ];
 
   # Migration aid: winget IDs of CLI tools that an EARLIER version of this
   # setup installed via winget, but which now belong on Scoop. setup.ps1
@@ -542,28 +538,15 @@ let
       # Windows has no usable equivalent of, so ship a real empty file.
       mdViewGlowConf = pkgs.writeText "md-view-glow.yml" "";
 
-      # mermaid-ascii, cross-compiled to a native Windows .exe so the
-      # PowerShell `md-view` can render ```mermaid blocks like the Linux
-      # one does. Go cross-compiles cleanly, so this needs no Windows
-      # toolchain — just GOOS/GOARCH. ~14 MiB, a single static binary
-      # with no runtime dependency, which is the only reason it is worth
-      # shipping through hm_win at all: the alternative (mermaid-cli)
-      # would mean a Chromium install on Windows too.
-      #
-      # `env` rather than plain attrs: buildGoModule puts GOOS/GOARCH/
-      # CGO_ENABLED in `env`, and setting them as derivation arguments
-      # instead is a "cannot contain any attributes passed to derivation"
-      # eval error.
-      mermaidAsciiExe = pkgs.mermaid-ascii.overrideAttrs (o: {
-        pname = "mermaid-ascii-windows";
-        env = (o.env or { }) // {
-          GOOS = "windows";
-          GOARCH = "amd64";
-          CGO_ENABLED = 0;
-        };
-      });
-
-
+      # mermaid-ascii for Windows: the upstream release .exe (see overlays/mermaid-ascii.nix), so the
+      # PowerShell `md-view` can render ```mermaid blocks like the Linux one does. A single static binary
+      # with no runtime dependency (~14 MiB), which is why it is worth shipping through hm_win at all: the
+      # alternative (mermaid-cli) would mean a Chromium install on Windows too. Unpacked here rather than
+      # compiled, so building the bundle needs no Go toolchain and no Go-module download.
+      mermaidAsciiExe = pkgs.runCommand "mermaid-ascii-windows" { nativeBuildInputs = [ pkgs.unzip ]; } ''
+        mkdir -p $out
+        unzip -j ${pkgs.mermaid-ascii.windowsExe} mermaid-ascii.exe -d $out
+      '';
 
       setupScript = pkgs.writeText "setup.ps1" ''
         #Requires -Version 5.1
@@ -637,12 +620,36 @@ let
           foreach ($line in (uv tool list 2>$null)) {
             if ($line -match '^(\S+)') { $uvInstalled[$matches[1]] = $true }
           }
+          # Some networks (work) cannot reach PyPI; probe once and skip the installs instead of letting uv retry for minutes.
+          $pypiOk = $null
           foreach ($t in @(${lib.concatMapStringsSep ", " (t: "'${t}'") uvTools})) {
             if ($uvInstalled.ContainsKey($t)) {
               Write-Host "  ok (installed): $t"
-            } else {
-              Write-Host "  uv tool install $t"
-              uv tool install $t
+              continue
+            }
+            if ($null -eq $pypiOk) {
+              try {
+                foreach ($u in 'https://pypi.org/simple/', 'https://files.pythonhosted.org/') {
+                  Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 5 -Method Head -ErrorAction Stop | Out-Null
+                }
+                $pypiOk = $true
+              } catch {
+                # an HTTP error status still proves the host is reachable; only connection failures mean unreachable
+                $pypiOk = [bool]$_.Exception.Response
+              }
+            }
+            if (-not $pypiOk) {
+              Write-Warning "  PyPI is unreachable from here; skipping uv tool install $t (run it where PyPI is reachable)"
+              continue
+            }
+            Write-Host "  uv tool install $t"
+            uv tool install $t
+          }
+          # Tools dropped from the list (graphifyy): remove them where they are still installed.
+          foreach ($t in @(${lib.concatMapStringsSep ", " (t: "'${t}'") config.flake.lib.aiUvToolsRetired})) {
+            if ($uvInstalled.ContainsKey($t)) {
+              Write-Host "  uv tool uninstall $t (retired)"
+              uv tool uninstall $t
             }
           }
           uv tool update-shell 2>$null
@@ -937,7 +944,7 @@ let
       cp ${../terminal-help.md}  "$out/terminal-help.md"
       cp ${mdViewStyle}          "$out/md-view-style.json"
       cp ${mdViewGlowConf}       "$out/md-view-glow.yml"
-      cp ${mermaidAsciiExe}/bin/windows_amd64/mermaid-ascii.exe "$out/mermaid-ascii.exe"
+      cp ${mermaidAsciiExe}/mermaid-ascii.exe "$out/mermaid-ascii.exe"
       cp -r ${pkgs.fantasque-terminal}/share/windows-fonts "$out/fonts"
       cp ${setupScript}          "$out/setup.ps1"
     '';
@@ -1407,8 +1414,8 @@ in
 
   # `config.flake.lib.mkPkgs system` rather than perSystem's own `pkgs`:
   # flake-parts hands out a bare nixpkgs, without this repo's overlays,
-  # and the bundle needs one of them (mermaid-ascii, for the cross
-  # -compiled .exe). Same factory every host bridge uses, so the Windows
+  # and the bundle needs one of them (mermaid-ascii, for the release
+  # .exe). Same factory every host bridge uses, so the Windows
   # bundle is built from exactly the same package set as everything else.
   perSystem = { system, ... }: {
     packages.windows-dotfiles = mkWindowsDotfiles (config.flake.lib.mkPkgs system);

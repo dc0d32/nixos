@@ -9,30 +9,13 @@
 #   github/gh-copilot` on first use.
 # - opencode: this very tool. Config lives at ~/.config/opencode/.
 #
-# uv-installed AI tools (graphrag, graphifyy): neither is packaged in nixpkgs
-# (graphifyy is too new; nixpkgs' graphrag is built against an unsupported
-# python), so they come from PyPI via `uv tool install` -- the same mechanism
-# the native-Windows toolkit uses (flake-modules/windows/windows.nix). The
-# canonical list lives in `flake.lib.aiUvTools` so Linux and Windows install
-# the same set from one definition.
-#   - graphrag: Microsoft GraphRAG (`graphrag` CLI).
-#   - graphifyy: the `graphify` AI-agent "memory layer" (its own README
-#     recommends `uv tool install graphifyy`).
-# The activation entry below mirrors the Windows setup.ps1 uv step: it
-# installs only the MISSING tools (idempotent, fast on later switches) and is
-# best-effort -- a failed/offline install warns but never aborts the switch.
-# There is no auto-upgrade (same as Windows); run `uv tool upgrade --all` by
-# hand. It runs only at real `home-manager switch` activation, never during
-# `nix build` / `nix flake check`, so CI has no network dependency.
-#
-# uv itself comes from flake-modules/zsh.nix (Linux) / winget (Windows); the
-# script calls it by its absolute store path so it works even where the zsh
-# module isn't imported. The activation pins uv to the nixpkgs Python
-# (UV_PYTHON) and forbids uv's managed-Python downloads
-# (UV_PYTHON_DOWNLOADS=never): those managed interpreters are generic-linux
-# binaries that can't run on NixOS without nix-ld, and the nix Python
-# satisfies both tools' version constraints, so ai-cli works on every host
-# without depending on nix-ld being imported.
+# Removed uv tools: graphifyy (2026-12-19) and graphrag (2026-12-19) are no longer installed. The
+# activation entry below uninstalls them where an earlier switch put them (`uv tool uninstall`), and the
+# Windows setup.ps1 does the same, from the shared list `flake.lib.aiUvToolsRetired`. Delete that list and
+# the activation entry once every machine has switched once. Nothing here installs from PyPI any more,
+# so a switch never needs PyPI (work WSL machines cannot reach it). uv itself comes from
+# flake-modules/zsh.nix (Linux) / winget (Windows); the script calls it by its absolute store path.
+# The activation runs only at real `home-manager switch` activation, never during `nix build`.
 #
 # API keys (OPENAI_API_KEY, ANTHROPIC_API_KEY, etc) are NOT installed here.
 # These tools authenticate via gh (`gh auth login`) or read keys from the
@@ -40,19 +23,18 @@
 # in this repo today (see AGENTS.md); export keys from ~/.zshenv or a
 # similar untracked dotfile until a secrets module is wired.
 #
-# Retire when: none of github-copilot-cli / opencode / the uv AI tools are
+# Retire when: neither github-copilot-cli nor opencode is
 #   part of the daily workflow, or they are replaced by a different AI CLI
 #   surface (e.g. a single editor-integrated assistant).
 let
-  # Single source of truth, also consumed by flake-modules/windows/windows.nix.
-  # AI CLI tools with no nixpkgs package -> installed via `uv tool install`.
-  aiUvTools = [
-    "graphrag" # Microsoft GraphRAG -- `graphrag` CLI
+  # Removed uv tools, uninstalled if still present (see the header); also read by flake-modules/windows/windows.nix.
+  aiUvToolsRetired = [
     "graphifyy" # the `graphify` AI-agent memory layer
+    "graphrag" # Microsoft GraphRAG
   ];
 in
 {
-  flake.lib.aiUvTools = aiUvTools;
+  flake.lib.aiUvToolsRetired = aiUvToolsRetired;
 
   flake.modules.homeManager.ai-cli = { pkgs, lib, config, ... }:
     let
@@ -92,24 +74,14 @@ in
         }
       '';
 
-      home.activation.aiUvTools = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+      home.activation.aiUvToolsRetired = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         uv=${pkgs.uv}/bin/uv
-        # Pin uv to the nixpkgs Python (3.13, satisfies graphrag's
-        # >=3.11,<3.14 and graphifyy's >=3.10) and forbid uv from
-        # downloading its own managed CPython -- those are generic-linux,
-        # dynamically-linked binaries that can't run on NixOS without
-        # nix-ld (see nix.dev/permalink/stub-ld). Using the nix Python
-        # makes this work on every host regardless of nix-ld.
-        export UV_PYTHON=${pkgs.python3}/bin/python3
-        export UV_PYTHON_DOWNLOADS=never
         installed="$("$uv" tool list 2>/dev/null || true)"
-        for tool in ${lib.escapeShellArgs aiUvTools}; do
+        for tool in ${lib.escapeShellArgs aiUvToolsRetired}; do
           if printf '%s\n' "$installed" | ${pkgs.gnugrep}/bin/grep -q "^$tool "; then
-            verboseEcho "ai-cli: uv tool '$tool' already installed"
-          else
-            verboseEcho "ai-cli: installing uv tool '$tool'"
-            $DRY_RUN_CMD ${pkgs.coreutils}/bin/timeout 900 "$uv" tool install "$tool" \
-              || warnEcho "ai-cli: 'uv tool install $tool' failed (offline?); rerun 'uv tool install $tool' later."
+            verboseEcho "ai-cli: uninstalling retired uv tool '$tool'"
+            $DRY_RUN_CMD "$uv" tool uninstall "$tool" \
+              || warnEcho "ai-cli: 'uv tool uninstall $tool' failed; run it by hand."
           fi
         done
       '';

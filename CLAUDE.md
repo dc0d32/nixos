@@ -46,6 +46,15 @@ the canonical record of architectural decisions and rationale.
   is a flake of its own and does not follow the fleet by itself.
   The weekly update-flake-lock job does this itself (since 2026-12-04); run it by
   hand only for a manual update.
+- Packaging we do ourselves: **prefer upstream prebuilt release binaries** (`fetchurl` per platform, hashes from the
+  release's asset digests) over source builds. Build from source only for a real reason: a patch we need, a fast-tracked
+  fix, or a feature missing from the current release, and say so in the overlay header. Source builds cost every host
+  compile time and network access (Go modules, crates.io, PyPI) that some of them (a work WSL) cannot reach.
+- Before pushing a `flake.lock` bump, an overlay or a package override, run
+  `./scripts/check-builds.sh` (and for the other platforms, e.g. the wsl-arm and Mac configs): an
+  overlay on a low-level package makes every consumer compile everything above it (the thrift overlay
+  cost a Mac 45 minutes of arrow-cpp/pyarrow). Overlays must carry a retirement check that actually
+  runs; re-test them whenever nixpkgs moves.
 - Format with `nix fmt .` (nixpkgs-fmt) before committing. The path
   argument is required — bare `nix fmt` hangs reading stdin.
 - In shared modules, use `lib.mkDefault` for policy values so hosts can
