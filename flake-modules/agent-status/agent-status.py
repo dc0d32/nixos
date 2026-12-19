@@ -145,6 +145,16 @@ def state_dir():
     return base
 
 
+def log_note(msg):
+    """One line in daemon.log (trimmed by prune_state). Used for the decisions that are otherwise invisible, such as why a
+    restore did not happen."""
+    try:
+        with (state_dir() / "daemon.log").open("a", encoding="utf-8") as log:
+            log.write(f"{time.ctime()}: {msg}\n")
+    except OSError:
+        pass
+
+
 def mux_cmd():
     if os.environ.get("AGENT_STATUS_MUX"):
         return shlex.split(os.environ["AGENT_STATUS_MUX"], posix=not IS_WIN)
@@ -791,6 +801,7 @@ def cmd_daemon():
             return 0  # already running for this server
         time.sleep(1.5)  # a daemon whose server died is about to notice and exit
     else:
+        log_note("daemon not started: an older daemon for this socket was still running after 6 s")
         return 0
     spid = "" if PER_SESSION else server_pid()
 
@@ -814,8 +825,7 @@ def cmd_daemon():
             ok = poller.tick(first)
         except Exception as e:  # keep polling through a transient failure
             ok = True
-            with (state_dir() / "daemon.log").open("a", encoding="utf-8") as log:
-                log.write(f"{time.ctime()}: {e!r}\n")
+            log_note(repr(e))
         if ok:
             if misses:
                 stamp()
@@ -963,12 +973,14 @@ def cmd_closed():
     if rc == 0 and out.split():
         return 0
     if system_stopping():
+        log_note("last session closed while the system is stopping: layout kept for restore")
         return 0
     path = state_dir() / f"layout_{server_id()}.json"
     snap = read_json(path)
     if snap:
         snap["clean"] = True
         write_json(path, snap)
+        log_note("last session closed: layout marked clean, so the next server will not restore it")
     return 0
 
 
@@ -976,39 +988,58 @@ FRESH_SECONDS = float(os.environ.get("AGENT_STATUS_FRESH", "30"))
 FRESH_SECONDS_PSMUX = 600  # psmux can hand out a pre-started (warm) server, so its session may be older
 
 
-def fresh_server(panes):
-    """True only for a server that has just been started and has nothing of the user's in it.
+def restore_blocker(panes):
+    """None for a server that has just been started and has nothing of the user's in it; otherwise why it is not one.
 
     A single default-named session holding one idle shell is also what a long-running server looks like, and replacing it would
     kill whatever the user is doing (a live Copilot session, an editor). So the session must be new, its pane an idle shell with
     nothing running under it and no agent record, and the restore must not have been done for it already.
     """
     if len(panes) != 1:
-        return False
+        return f"{len(panes)} panes, not exactly one"
     p = panes[0]
     if not p["session"].isdigit():
-        return False
-    if time.time() - p["created"] > (FRESH_SECONDS_PSMUX if PER_SESSION else FRESH_SECONDS):
-        return False
-    if p["cmd"].lstrip("-").lower().removesuffix(".exe") not in SHELLS:
-        return False
+        return f"session {p['session']!r} is not default-named"
+    age = time.time() - p["created"]
+    if age > (FRESH_SECONDS_PSMUX if PER_SESSION else FRESH_SECONDS):
+        return f"session is {age:.0f}s old (limit {FRESH_SECONDS_PSMUX if PER_SESSION else FRESH_SECONDS:.0f}s)"
+    shell = p["cmd"].lstrip("-").lower().removesuffix(".exe")
+    if shell not in SHELLS:
+        return f"pane runs {shell!r}, not a shell"
     if record_path(server_id(), p["key"]).exists():
-        return False
+        return "pane has an agent record"
     try:
-        if not p["ppid"] or psutil.Process(p["ppid"]).children():
-            return False
+        if not p["ppid"]:
+            return "pane's shell is unknown"
+        kids = psutil.Process(p["ppid"]).children()
+        if kids:
+            return "pane's shell has a child process (" + ", ".join(k.name() for k in kids[:3]) + ")"
     except psutil.Error:
-        return False
+        return "pane's shell could not be inspected"
     done = read_json(state_dir() / f"restored_{server_id()}.json")
-    return not (done and done.get("created") == p["created"] and done.get("name") == p["session"])
+    if done and done.get("created") == p["created"] and done.get("name") == p["session"]:
+        return "this session was already restored"
+    return None
 
 
 def auto_restore(panes):
-    """On a fresh server restore the last snapshot (see fresh_server for what that means)."""
-    if not fresh_server(panes):
+    """On a fresh server restore the last snapshot (see restore_blocker for what that means).
+
+    Every decision is written to daemon.log: a restore that silently does not happen is the failure worth explaining."""
+    why = restore_blocker(panes)
+    if why:
+        log_note(f"no restore: {why}")
         return False
     snap = read_json(state_dir() / f"layout_{server_id()}.json")
-    if not snap or snap.get("clean") or not worth_restoring(snap.get("sessions", [])):
+    if not snap:
+        log_note("no restore: no saved layout")
+        return False
+    if snap.get("clean"):
+        log_note("no restore: the saved layout was marked clean (everything was closed on purpose, or the server shut down "
+                 "and ran the session-closed hook)")
+        return False
+    if not worth_restoring(snap.get("sessions", [])):
+        log_note("no restore: the saved layout is a single bare shell")
         return False
     p = panes[0]
     write_json(state_dir() / f"restored_{server_id()}.json", {"created": p["created"], "name": p["session"]})
@@ -1017,10 +1048,12 @@ def auto_restore(panes):
     made, active = restore_snapshot(snap["sessions"])
     if not made:
         mux("rename-session", "-t", "_agent_new", placeholder)
+        log_note("no restore: nothing could be recreated from the saved layout")
         return False
     if active:
         mux("switch-client", "-t", active)
     mux("kill-session", "-t", "_agent_new")
+    log_note(f"restored {len(made)} workspace(s) from the layout saved {time.ctime(snap.get('saved', 0))}")
     return True
 
 
