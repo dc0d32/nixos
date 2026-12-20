@@ -42,34 +42,29 @@ in
 
     programs.niri.enable = true;
 
-    # niri-flake's NixOS module defaults `programs.niri.package` to
-    # `pkgs.niri-stable`, where `niri-stable` is a manually-bumped
-    # input pin in niri-flake — not a moving branch. As of 2026-05
-    # that pin is still on niri v25.08 (Aug 2025), even though
-    # upstream has shipped v25.11 and v26.04 (blur, Alt-Tab, true
-    # maximize, fullscreen animations, …). niri-flake's
-    # `niri-unstable` input, by contrast, follows niri's main and is
-    # refreshed daily by mergify, so it currently provides v26.04+.
+    # niri comes from OUR nixpkgs (`pkgs.niri`), not from niri-flake's
+    # `packages.*` outputs. Those are built against niri-flake's own
+    # nixpkgs pin, so they link an older glibc than the system. niri
+    # dlopens Mesa from /run/opengl-driver (our nixpkgs), so after the
+    # 26.11 bump it died at startup with "GLIBC_2.43 not found (required
+    # by libgallium)", failed to open any DRM device, and the session
+    # sat on an empty screen with a blinking cursor. Same story for any
+    # nixpkgs bump that moves glibc ahead of niri-flake's pin.
     #
-    # Switching to niri-unstable here means we get fresh niri
-    # releases on the same cadence as niri-flake's nightly bumps,
-    # without waiting for the maintainer to manually advance the
-    # niri-stable pin. Cachix coverage (niri.cachix.org) is the same
-    # for both packages.
+    # nixpkgs' niri (26.04 on 26.11) has the `background-effect` support
+    # the config needs and is on cache.nixos.org. Building niri-unstable
+    # against our nixpkgs (niri-flake's overlay) would also work but
+    # compiles niri locally, which is slow on the weak laptops.
     #
-    # We pull the package directly from niri-flake's outputs (rather
-    # than `pkgs.niri-unstable`) because niri-flake exposes its
-    # niri-{stable,unstable} via a `niri` overlay that the NixOS
-    # module does not auto-apply to system pkgs.
-    #
-    # Retire when: niri-flake's niri-stable pin catches up to (or
-    # surpasses) the niri-unstable revision we'd otherwise want, and
-    # we no longer care about being on the bleeding edge.
-    programs.niri.package =
-      inputs.niri.packages.${pkgs.stdenv.hostPlatform.system}.niri-unstable;
+    # Retire when: niri-flake's nixpkgs pin tracks ours (so its prebuilt
+    # niri-unstable matches the system glibc) and we want main again.
+    programs.niri.package = pkgs.niri;
 
     # Useful companions
     environment.systemPackages = with pkgs; [
+      # niri (since 25.08) spawns `xwayland-satellite` from PATH for X11
+      # apps; without it X11 integration is silently disabled.
+      xwayland-satellite
       wl-clipboard
       wlr-randr
       brightnessctl
@@ -133,27 +128,16 @@ in
   flake.modules.homeManager.niri = { config, options, inputs, lib, pkgs, ... }: {
     imports = [ inputs.niri.homeModules.niri ];
 
-    # niri-flake's home-manager module defaults `programs.niri.package`
-    # to `niri-stable` (v25.08 as of 2026-05) — the same manually-pinned
-    # commit the NixOS module would default to. We've explicitly pinned
-    # the NixOS-side package to `niri-unstable` (see the comment in
-    # `flake.modules.nixos.niri` above), and the HM module *must* track
-    # that same version, because:
+    # Must be the same package as the NixOS side (see the comment in
+    # `flake.modules.nixos.niri` above for why it is `pkgs.niri`).
+    # niri-flake's HM module defaults to its own `niri-stable` and runs
+    # `<cfg.package>/bin/niri validate` on the rendered config at build
+    # time, so an older package than the running compositor rejects newer
+    # KDL nodes (e.g. `background-effect`) and also drifts on the IPC
+    # schema used by `niri msg` in HM-installed scripts.
     #
-    #   1. niri-flake's HM module runs `<cfg.package>/bin/niri validate`
-    #      on the rendered config.kdl as part of the build. If HM's
-    #      `cfg.package` is older than the system niri, any config that
-    #      uses newer KDL nodes (e.g. `background-effect` from v26.04)
-    #      will fail validation at HM build time, even though the
-    #      actual running niri (the system one) accepts it.
-    #   2. Drift between the two would also mean the version of
-    #      `niri msg` referenced from HM-installed scripts could differ
-    #      from the running compositor's IPC schema.
-    #
-    # Retire when: niri-flake's `niri-stable` pin catches up to the
-    # niri-unstable revision the NixOS module is already on.
-    programs.niri.package =
-      inputs.niri.packages.${pkgs.stdenv.hostPlatform.system}.niri-unstable;
+    # Retire when: the NixOS-side package is switched back.
+    programs.niri.package = pkgs.niri;
 
     # ── Wayland session env propagation ─────────────────────────
     # niri does not natively push WAYLAND_DISPLAY / XDG_CURRENT_DESKTOP

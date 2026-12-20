@@ -140,8 +140,10 @@
             After = [ "graphical-session.target" "easyeffects.service" ];
             PartOf = [ "graphical-session.target" ];
             Requires = [ "pipewire.service" ];
-            StartLimitBurst = 5;
-            StartLimitIntervalSec = 60;
+            # No start limit: at login it can exit 1 for ~40s while the
+            # PipeWire graph settles, which used to exhaust a 5-in-60s
+            # limit and leave the unit stranded `failed` for the session.
+            StartLimitIntervalSec = 0;
           };
 
           Service = {
