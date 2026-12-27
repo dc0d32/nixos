@@ -1,47 +1,45 @@
-# EVDI 1.15.0 adds the DRM API probes required to build against Linux 7.2.
+# EVDI 1.15.1 does not build against Linux 7.4; apply the two upstream fixes until a release carries them.
 #
 # WHY THIS EXISTS
 # ---------------
-# nixpkgs currently packages EVDI 1.14.15, which fails against
-# linuxPackages_latest (Linux 7.2) after the DRM atomic callbacks changed from
-# `drm_atomic_state` to `drm_atomic_commit`. Upstream fixed that incompatibility
-# in 1.15.0, but nixpkgs has not yet picked up the release.
+# Linux 7.4 moved <drm/drm_fb_helper.h> and dropped .reset from the DRM crtc/plane funcs, so evdi 1.15.1 (the version
+# nixpkgs packages) fails with "drm/drm_fb_helper.h: No such file or directory". That broke the weekly flake.lock job
+# on 2026-12-26 (it builds every host, and pb-x1/pb-t480 load evdi for DisplayLink docks). Upstream fixed it on master after the
+# 1.15.1 release (2026-09-15), and no release contains the fix yet:
+#   - 67dfbede6f "Build on Linux 7.4"        (2026-11-03)  -> 0001-Build-on-Linux-7.4.patch
+#   - 51748043f3 "Fix build on kernel 7.4"   (2026-11-06)  -> 0002-Fix-build-on-kernel-7.4.patch
+# Both are taken verbatim from DisplayLink/evdi (`git format-patch`) and apply cleanly on v1.15.1. A source patch is the only
+# option for a kernel module: there is no prebuilt binary to prefer, and the module is built locally by every consumer.
 #
-# Only linuxPackages_latest is overridden: that is the package set selected by
-# the workstation bundle and therefore the one whose EVDI build is broken.
-# The version guard makes this a no-op as soon as nixpkgs catches up.
+# Only linuxPackages_latest is patched: that is the kernel set the workstation bundle selects. The guard (evdi == 1.15.1 AND
+# kernel >= 7.4) makes this a no-op for any other combination; if nixpkgs moves to a version that still lacks the fix, the build
+# fails loudly instead of silently dropping the patches.
 #
 # RETIREMENT CONDITION
 # --------------------
-# Delete this file and its overlays/default.nix entry once nixpkgs provides
-# EVDI 1.15.0 or newer.
+# Delete this file, overlays/evdi/ and the overlays/default.nix entry once nixpkgs packages an evdi release newer than 1.15.1
+# (check: `nix eval nixpkgs#linuxPackages_latest.evdi.version`) that builds against the kernel in linuxPackages_latest.
+# (Replaces the 1.15.0 override of 2026-12, which nixpkgs has since passed.)
 final: prev:
 let
-  fixedVersion = "1.15.0";
+  base = prev.linuxPackages_latest;
+  needsFix =
+    base.evdi.version == "1.15.1" && prev.lib.versionAtLeast base.kernel.version "7.4";
 in
 {
   linuxPackages_latest =
-    if prev.lib.versionOlder prev.linuxPackages_latest.evdi.version fixedVersion then
-      prev.linuxPackages_latest.extend
-        (_: linuxPrev: {
-          evdi = linuxPrev.evdi.overrideAttrs (_: {
-            version = fixedVersion;
-            src = final.fetchurl {
-              url = "https://github.com/DisplayLink/evdi/archive/refs/tags/v${fixedVersion}.tar.gz";
-              hash = "sha256-wZzREgtDoNiOkc3Yk7WSpWuakE6tJeqCmetLRR9kmJk=";
-            };
-            # 1.15 replaced distro/version conditionals with compile probes, so
-            # nixpkgs' 1.14-specific /etc/os-release substitution no longer
-            # matches anything.
-            prePatch = "";
-            # The 1.15 probe is a false negative under Linux 7.2's build
-            # flags; testing the helper macro directly avoids redefining it.
-            postPatch = ''
-              substituteInPlace module/evdi_debug.h \
-                --replace-fail '#ifndef EVDI_HAVE_KZALLOC_OBJ' '#ifndef kzalloc_obj'
-            '';
-          });
-        })
+    if needsFix then
+      base.extend
+        (
+          _: linuxPrev: {
+            evdi = linuxPrev.evdi.overrideAttrs (old: {
+              patches = (old.patches or [ ]) ++ [
+                ./evdi/0001-Build-on-Linux-7.4.patch
+                ./evdi/0002-Fix-build-on-kernel-7.4.patch
+              ];
+            });
+          }
+        )
     else
-      prev.linuxPackages_latest;
+      base;
 }
