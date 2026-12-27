@@ -10,6 +10,14 @@ on:
   push:
     branches: [main]
   pull_request:
+    # The weekly lock-update job (update-flake-lock.yml) changes ONLY these two files and runs the full `nix flake check`
+    # itself before it opens its pull request, reporting the result as the commit status "flake check (weekly job)".
+    # GitHub still creates a pull_request run for a bot-opened PR and holds it for a manual "Approve and run" click, only for
+    # the job below to be skipped. Not creating the run at all removes that click. A pull request that touches anything else
+    # still runs this check; one that touches only the lock files is covered by the weekly job's check (or the push to main).
+    paths-ignore:
+      - flake.lock
+      - maths/flake.lock
   workflow_dispatch:
 
 concurrency:
@@ -18,9 +26,9 @@ concurrency:
 
 jobs:
   check:
-    # The weekly lock-update job already ran this same check on the exact tree it opens a pull request for and
-    # posts the result as a commit status; bot-opened pull requests would otherwise wait for a manual approval
-    # and repeat a 15-minute build. A human push to that branch (or any other pull request) still runs it.
+    # Belt and braces for the paths-ignore above: the weekly lock-update job already ran this same check on the exact
+    # tree it opens a pull request for and posts the result as a commit status, so a bot-opened pull request never
+    # repeats the 15-minute build. A human push to that branch (or any other pull request) still runs it.
     if: github.event_name != 'pull_request' || github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
