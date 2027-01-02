@@ -35,6 +35,11 @@ hour, and collapsing them here would make a curfew indistinguishable
 from an exhausted budget — which would make a parent's grant appear to
 do nothing. Absent from the spec, the calendar and curfew banner are
 simply not rendered and the JSON gains no window keys.
+
+A parent can still lift lights-out for a while ("curfew override",
+timed, always self-ending): the controller only records it, and the kid
+hosts' sync agent opens the day's local allowed hours until it ends
+(GET /curfew?user=, see timekpr-sync.py).
 """
 
 import base64
@@ -79,6 +84,13 @@ CREATE TABLE IF NOT EXISTS grants (
 CREATE TABLE IF NOT EXISTS locks (
     username   TEXT PRIMARY KEY,
     until      TEXT,
+    updated_at TEXT NOT NULL
+);
+-- Parent-initiated "lights out off": the kid's hosts open today's allowed
+-- hours until `until` (always set: an override must end by itself).
+CREATE TABLE IF NOT EXISTS curfew_overrides (
+    username   TEXT PRIMARY KEY,
+    until      TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 """
@@ -205,6 +217,42 @@ class Store:
             return False, None
         return True, until
 
+    def set_override(self, username, until):
+        now = datetime.now().isoformat(timespec="seconds")
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO curfew_overrides (username, until, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT (username) DO UPDATE SET
+                    until      = excluded.until,
+                    updated_at = excluded.updated_at
+                """,
+                (username, until.isoformat(timespec="seconds"), now),
+            )
+
+    def clear_override(self, username):
+        with self._connect() as conn:
+            conn.execute("DELETE FROM curfew_overrides WHERE username = ?", (username,))
+
+    def override_until(self, username, when):
+        """ISO end of the active curfew override, or None. Expired ones self-clear."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT until FROM curfew_overrides WHERE username = ?", (username,)
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            expires = datetime.fromisoformat(row[0])
+        except ValueError:
+            self.clear_override(username)
+            return None
+        if when >= expires:
+            self.clear_override(username)
+            return None
+        return row[0]
+
 
 class Controller:
     def __init__(self, spec):
@@ -301,7 +349,25 @@ class Controller:
         win = self.window_state(username, when)
         if win is not None:
             st.update(win)
+        # Additive and never folded into `remaining`: the hosts read it to
+        # open their local allowed hours (see timekpr-sync.py).
+        st["curfewOverrideUntil"] = self.store.override_until(username, when)
         return st
+
+    def override_end(self, username, when, minutes):
+        """When a curfew override started `when` ends. minutes > 0: that long;
+        minutes == 0: "until morning", i.e. the next opening of the window
+        (tomorrow's start hour, or today's if it has not opened yet)."""
+        if minutes > 0:
+            return when + timedelta(minutes=minutes)
+        win = self.window(username, when.weekday())
+        if win is not None and when.hour < win[0]:
+            return when.replace(hour=win[0], minute=0, second=0, microsecond=0)
+        nxt = self.window(username, (when.weekday() + 1) % 7)
+        start = nxt[0] if nxt else 6
+        return (when + timedelta(days=1)).replace(
+            hour=start, minute=0, second=0, microsecond=0
+        )
 
 
 def parse_window(window):
@@ -439,6 +505,25 @@ def render_dashboard(controller, now):
                 <button name=minutes value=30 class=neg>Lock 30m</button>
                 <button name=minutes value=120 class=neg>Lock 2h</button>
               </form>"""
+        curfew_form = ""
+        if "windowToday" in st:
+            if st.get("curfewOverrideUntil"):
+                curfew_form = f"""
+              <p class=curfew>&#127769; lights-out lifted until
+                {html.escape(st['curfewOverrideUntil'].replace('T', ' '))}</p>
+              <form method=post action=/curfew-end>
+                <input type=hidden name=user value="{user_esc}">
+                <button class=neg>Restore curfew</button>
+              </form>"""
+            else:
+                curfew_form = f"""
+              <form method=post action=/curfew>
+                <input type=hidden name=user value="{user_esc}">
+                <span class=dim>Allow past lights-out:</span>
+                <button name=minutes value=60>1h</button>
+                <button name=minutes value=120>2h</button>
+                <button name=minutes value=0>Until morning</button>
+              </form>"""
         rows.append(
             f"""
             <section>
@@ -456,6 +541,7 @@ def render_dashboard(controller, now):
                 <button name=minutes value=-30 class=neg>-30m</button>
               </form>
               {lock_form}
+              {curfew_form}
             </section>
             """
         )
@@ -635,6 +721,19 @@ class Handler(BaseHTTPRequestHandler):
                     render_dashboard(self.controller, datetime.now()),
                     "text/html; charset=utf-8",
                 )
+        elif path == "/curfew":
+            # Agents ask whether the kid's lights-out is lifted (token, like /report).
+            if self._require_token():
+                username = urllib.parse.parse_qs(
+                    urllib.parse.urlparse(self.path).query
+                ).get("user", [""])[0]
+                now = datetime.now()
+                if self.controller.budget_seconds(username, now) is None:
+                    self._json(HTTPStatus.NOT_FOUND, {"error": f"unknown user {username}"})
+                else:
+                    self._json(HTTPStatus.OK, {
+                        "until": self.controller.store.override_until(username, now)
+                    })
         elif path == "/status":
             if self._require_basic_auth():
                 now = datetime.now()
@@ -658,8 +757,40 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_lock(True)
         elif path == "/unlock":
             self._handle_lock(False)
+        elif path == "/curfew":
+            self._handle_curfew(True)
+        elif path == "/curfew-end":
+            self._handle_curfew(False)
         else:
             self._respond(HTTPStatus.NOT_FOUND, "not found\n")
+
+    def _handle_curfew(self, lift):
+        """POST /curfew (minutes=N, 0 = until morning) and /curfew-end. Parent action."""
+        if not self._require_basic_auth():
+            return
+        form = self._form()
+        username = form.get("user", "")
+        now = datetime.now()
+        if self.controller.budget_seconds(username, now) is None:
+            self._respond(HTTPStatus.NOT_FOUND, f"unknown user {username}\n")
+            return
+        if lift:
+            try:
+                minutes = int(form.get("minutes", "0") or 0)
+            except ValueError:
+                self._respond(HTTPStatus.BAD_REQUEST, "minutes must be an integer\n")
+                return
+            if minutes < 0 or minutes > 24 * 60:
+                self._respond(HTTPStatus.BAD_REQUEST, "minutes must be 0..1440\n")
+                return
+            self.controller.store.set_override(
+                username, self.controller.override_end(username, now, minutes)
+            )
+        else:
+            self.controller.store.clear_override(username)
+        self._respond(
+            HTTPStatus.SEE_OTHER, "", extra_headers=[("Location", "/")]
+        )
 
     def _handle_report(self):
         if not self._require_token():

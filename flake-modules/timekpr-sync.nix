@@ -45,6 +45,7 @@
         hostName = config.networking.hostName;
         workDir = "/var/lib/timekpr/work";
         configDir = "/var/lib/timekpr/config";
+        curfewDir = "/var/lib/timekpr/curfew-override";
         timekpra = "${pkgs.timekpr}/bin/timekpra";
         loginctl = "${pkgs.systemd}/bin/loginctl";
         timeout = 8;

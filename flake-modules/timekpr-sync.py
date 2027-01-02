@@ -22,6 +22,7 @@ while TIME_SPENT_BALANCE is the writable knob enforcement reads.
 
 import configparser
 import json
+import os
 import subprocess
 import sys
 import urllib.error
@@ -236,6 +237,95 @@ def sync_user(spec, host, username, now):
         lock_sessions(spec["loginctl"], username)
 
 
+def fetch_override(spec, username):
+    """(reachable, until_datetime_or_None): is the parent's curfew override on?"""
+    request = urllib.request.Request(
+        spec["serverUrl"].rstrip("/") + "/curfew?" + urllib.parse.urlencode({"user": username}),
+        method="GET",
+    )
+    token = spec.get("token")
+    if token:
+        request.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(request, timeout=spec.get("timeout", 8)) as resp:
+            payload = json.load(resp)
+    except urllib.error.HTTPError as exc:
+        # An older controller has no /curfew: that means "no override", not "unreachable".
+        return (exc.code == 404), None
+    except (urllib.error.URLError, OSError, ValueError, json.JSONDecodeError):
+        return False, None
+    until = payload.get("until")
+    if not until:
+        return True, None
+    try:
+        return True, datetime.fromisoformat(until)
+    except ValueError:
+        return True, None
+
+
+ALL_HOURS = ";".join(str(h) for h in range(24))
+
+
+def set_allowed_hours(timekpra, username, day, hours):
+    result = subprocess.run(
+        [timekpra, "--setallowedhours", username, str(day), hours],
+        capture_output=True, text=True, check=False,
+    )
+    if result.returncode != 0:
+        log(f"{username}: setallowedhours failed rc={result.returncode}: "
+            f"{result.stderr.strip() or result.stdout.strip()}")
+        return False
+    return True
+
+
+def sync_curfew(spec, username, now):
+    """Open today's allowed hours while the parent's curfew override is on.
+
+    The original hours are saved before anything is changed and put back the
+    moment the override ends, the weekday changes, or (controller unreachable)
+    the saved end time passes, so a lifted curfew can never outlive its end by
+    more than one poll, whether or not the laptop can reach the controller.
+    """
+    state_file = f"{spec['curfewDir']}/{username}.json"
+    try:
+        with open(state_file, "r", encoding="utf-8") as fh:
+            state = json.load(fh)
+    except (OSError, ValueError):
+        state = None
+
+    reachable, until = fetch_override(spec, username)
+    if not reachable:
+        until = datetime.fromisoformat(state["until"]) if state else None
+    active = until is not None and now < until
+    day = now.weekday() + 1  # timekpr: Monday=1 .. Sunday=7
+
+    if state and (not active or state["day"] != day):
+        if set_allowed_hours(spec["timekpra"], username, state["day"], state["original"]):
+            log(f"{username}: curfew restored for day {state['day']}")
+            os.remove(state_file)
+            state = None
+        else:
+            return  # try again next poll; never forget the original hours
+
+    if not active:
+        return
+    if state:
+        return
+    parser = read_ini(f"{spec['configDir']}/timekpr.{username}.conf")
+    if parser is None or not parser.has_section(username):
+        return
+    original = parser[username].get(f"ALLOWED_HOURS_{day}", "").strip()
+    if not original or original == ALL_HOURS:
+        return
+    os.makedirs(spec["curfewDir"], exist_ok=True)
+    with open(state_file, "w", encoding="utf-8") as fh:
+        json.dump({"day": day, "original": original, "until": until.isoformat()}, fh)
+    if set_allowed_hours(spec["timekpra"], username, day, ALL_HOURS):
+        log(f"{username}: curfew lifted until {until:%H:%M} (was {original})")
+    else:
+        os.remove(state_file)
+
+
 def main():
     if len(sys.argv) != 2:
         print("usage: timekpr-sync <spec.json>", file=sys.stderr)
@@ -254,6 +344,7 @@ def main():
     host = spec["hostName"]
     for username in spec["users"]:
         sync_user(spec, host, username, now)
+        sync_curfew(spec, username, now)
     return 0
 
 
