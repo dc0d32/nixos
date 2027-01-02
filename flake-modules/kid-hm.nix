@@ -73,7 +73,7 @@
   # cannot reach the controller (taken off the LAN) still gives them no time instead of falling back to the defaults
   # above. Pair it with Lock in the controller (instant, no deploy); lifting a grounding means removing the name here,
   # deploying, and pressing Unlock. Single source for every host that renders kid policy (pb-t480, m-pc).
-  flake.lib.kidGrounded = [ "s" ];
+  flake.lib.kidGrounded = [ ];
 
   # Per-user policy: the shared policy, plus `grounded` for the grounded kids.
   flake.lib.kidTimekprFor = user:
